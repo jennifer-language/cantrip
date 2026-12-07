@@ -21,7 +21,7 @@ env:
   # newer language.
   # Not named JENNIFER: scripts/check.sh reads that as the path of the
   # interpreter to run.
-  JENNIFER_REF: "0.28.0"
+  JENNIFER_REF: "0.29.0"
 
 jobs:
   check:

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * The command line: parse arguments, read the Markdown, write the outputs.
@@ -35,7 +35,7 @@ import "./highlight.j" as highlight;
 import "./plugin.j" as plugin;
 
 /** The application version, and the version `--version` reports. */
-export def const VERSION as string init "0.10.0";
+export def const VERSION as string init "0.11.0";
 
 /** The command name, as installed on PATH. */
 export def const PROGRAM as string init "cantrip";
