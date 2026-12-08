@@ -103,7 +103,7 @@ export def struct Split {
  * @param line {string} one source line
  * @return {bool} true when the line separates two slides
  */
-export func isSeparator(line as string) {
+export func isSeparator(line as string) as bool {
     def bare as string init strings.trim($line);
     if (len($bare) < 3) {
         return false;
@@ -127,7 +127,7 @@ export func isSeparator(line as string) {
  * @param source {string} the whole Markdown source
  * @return {Split} the keys found and the remaining body
  */
-export func frontMatter(source as string) {
+export func frontMatter(source as string) as Split {
     def out as Split init Split{meta: {}, body: $source};
     def lines as list of string init strings.split($source, "\n");
     if (len($lines) == 0 or strings.trim($lines[0]) != FENCE) {
@@ -162,7 +162,7 @@ export func frontMatter(source as string) {
  * @param line {string} one line from inside a front-matter block
  * @return {string} the lower-cased key, or "" when the line carries none
  */
-export func metaKey(line as string) {
+export func metaKey(line as string) as string {
     def bare as string init strings.trim($line);
     if ($bare == "" or strings.startsWith($bare, "#")) {
         return "";
@@ -182,7 +182,7 @@ export func metaKey(line as string) {
  * @param line {string} one line from inside a front-matter block
  * @return {string} the value, or "" when the line carries none
  */
-export func metaValue(line as string) {
+export func metaValue(line as string) as string {
     def bare as string init strings.trim($line);
     def at as int init strings.indexOf($bare, ":");
     if ($at < 0) {
@@ -196,7 +196,7 @@ export func metaValue(line as string) {
  * @param value {string} a front-matter value
  * @return {string} the value without its outer quotes
  */
-export func unquote(value as string) {
+export func unquote(value as string) as string {
     if (len($value) < 2) {
         return $value;
     }
@@ -218,7 +218,7 @@ export func unquote(value as string) {
  * @param line {string} one source line
  * @return {string} the leading run of backticks or tildes, else ""
  */
-export func fenceOf(line as string) {
+export func fenceOf(line as string) as string {
     def bare as string init strings.trim($line);
     if (not strings.startsWith($bare, "```") and not strings.startsWith($bare, "~~~")) {
         return "";
@@ -240,7 +240,7 @@ export func fenceOf(line as string) {
  * @param fence {string} the run that opened the block
  * @return {bool} true when the same character runs at least as long
  */
-export func closesFence(marker as string, fence as string) {
+export func closesFence(marker as string, fence as string) as bool {
     if ($marker == "" or $fence == "") {
         return false;
     }
@@ -260,7 +260,7 @@ export func closesFence(marker as string, fence as string) {
  * @param fence {string} the run that opened the block
  * @return {bool} true when the line ends the block
  */
-export func closesFenceLine(line as string, fence as string) {
+export func closesFenceLine(line as string, fence as string) as bool {
     def marker as string init fenceOf($line);
     return closesFence($marker, $fence) and strings.trim($line) == $marker;
 }
@@ -277,7 +277,7 @@ export func closesFenceLine(line as string, fence as string) {
  * @param body {string} the source below any front matter
  * @return {list of string} each slide's Markdown, in order
  */
-export func chunks(body as string) {
+export func chunks(body as string) as list of string {
     def out as list of string init [];
     def current as list of string init [];
     def fence as string init "";
@@ -322,7 +322,7 @@ export func chunks(body as string) {
  * @param at {int} a rune offset into the line
  * @return {bool} true when an inline code span is open at `at`
  */
-export func insideCodeSpan(line as string, at as int) {
+export func insideCodeSpan(line as string, at as int) as bool {
     def before as string init $line[..$at];
     return (len(strings.split($before, "`")) - 1) % 2 == 1;
 }
@@ -333,7 +333,7 @@ export func insideCodeSpan(line as string, at as int) {
  * @param from {int} the rune offset to search from
  * @return {int} the opener's offset, or -1 when the line holds no live opener
  */
-export func noteStart(line as string, from as int) {
+export func noteStart(line as string, from as int) as int {
     def at as int init strings.indexOf($line, NOTE_OPEN, $from);
     while ($at >= 0) {
         if (not insideCodeSpan($line, $at)) {
@@ -357,7 +357,7 @@ export func noteStart(line as string, from as int) {
  * @param source {string} one slide's Markdown
  * @return {Slide} a slide carrying the cleaned body and the notes
  */
-export func takeNotes(source as string) {
+export func takeNotes(source as string) as Slide {
     def kept as list of string init [];
     def found as list of string init [];
     def fence as string init "";
@@ -449,7 +449,7 @@ export func takeNotes(source as string) {
  * @param source {string} Markdown
  * @return {string} the same Markdown with each prose key cap as a code span
  */
-export func kbdToCode(source as string) {
+export func kbdToCode(source as string) as string {
     def out as list of string init [];
     def fence as string init "";
     for (def line in strings.split($source, "\n")) {
@@ -498,7 +498,7 @@ export func kbdToCode(source as string) {
  * @param source {string} a Markdown block
  * @return {string} the block with no leading, trailing, or doubled blank lines
  */
-export func tidy(source as string) {
+export func tidy(source as string) as string {
     def out as list of string init [];
     def blank as bool init true;
     def fence as string init "";
@@ -533,7 +533,7 @@ export func tidy(source as string) {
  * @param body {string} one slide's Markdown
  * @return {Slide} a slide carrying only `title` and `level`
  */
-export func heading(body as string) {
+export func heading(body as string) as Slide {
     def doc as doctree.Node init markdown.parse($body);
     def found as list of doctree.Node init doctree.findAll($doc, "heading");
     if (len($found) == 0) {
@@ -560,7 +560,7 @@ export func heading(body as string) {
  * @param source {string} the whole Markdown source
  * @return {Deck} the parsed deck, possibly with no slides
  */
-export func parse(source as string) {
+export func parse(source as string) as Deck {
     def split as Split init frontMatter(withoutBom($source));
     def deck as Deck init Deck{
         title: metaOr($split.meta, "title", ""),
@@ -603,7 +603,7 @@ export func parse(source as string) {
  * @param source {string} the whole Markdown source
  * @return {int} the number of slides `parse` would return
  */
-export func slideCount(source as string) {
+export func slideCount(source as string) as int {
     return len(chunks(frontMatter(withoutBom($source)).body));
 }
 
@@ -614,7 +614,7 @@ export func slideCount(source as string) {
  * @param source {string} the whole Markdown source
  * @return {string} the source without its byte-order mark
  */
-export func withoutBom(source as string) {
+export func withoutBom(source as string) as string {
     if (strings.startsWith($source, BOM)) {
         return $source[1..len($source)];
     }
@@ -628,7 +628,7 @@ export func withoutBom(source as string) {
  * @param deflt {string} what to return when the key is absent or blank
  * @return {string} the value, else `deflt`
  */
-export func metaOr(meta as map of string to string, key as string, deflt as string) {
+export func metaOr(meta as map of string to string, key as string, deflt as string) as string {
     if (not maps.has($meta, $key)) {
         return $deflt;
     }
@@ -648,7 +648,7 @@ export func metaOr(meta as map of string to string, key as string, deflt as stri
  * @param more {Deck} the deck whose slides are appended
  * @return {Deck} a fresh deck holding both sets of slides
  */
-export func concat(deck as Deck, more as Deck) {
+export func concat(deck as Deck, more as Deck) as Deck {
     def out as Deck init $deck;
     def collected as list of Slide init $out.slides;
     def n as int init len($collected);
@@ -675,7 +675,7 @@ export func concat(deck as Deck, more as Deck) {
  * @param withNotes {bool} append each slide's notes under its body
  * @return {string} Markdown with a page break between consecutive slides
  */
-export func toMarkdown(deck as Deck, withNotes as bool) {
+export func toMarkdown(deck as Deck, withNotes as bool) as string {
     def parts as list of string init [];
     for (def slide in $deck.slides) {
         def one as string init $slide.body;
@@ -692,7 +692,7 @@ export func toMarkdown(deck as Deck, withNotes as bool) {
  * @param notes {string} one slide's notes
  * @return {string} the notes as a quoted block, or "" when there are none
  */
-export func notesBlock(notes as string) {
+export func notesBlock(notes as string) as string {
     if (strings.trim($notes) == "") {
         return "";
     }
@@ -712,7 +712,7 @@ export func notesBlock(notes as string) {
  * @param deck {Deck} the deck to measure
  * @return {int} how many slides it holds
  */
-export func count(deck as Deck) {
+export func count(deck as Deck) as int {
     return len($deck.slides);
 }
 
@@ -721,7 +721,7 @@ export func count(deck as Deck) {
  * @param deck {Deck} the deck to describe
  * @return {string} the title, slide count, and how many slides carry notes
  */
-export func describe(deck as Deck) {
+export func describe(deck as Deck) as string {
     def noted as int init 0;
     for (def slide in $deck.slides) {
         if ($slide.notes != "") {

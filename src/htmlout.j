@@ -108,7 +108,7 @@ export def const NOTES_PLACES as list of string init ["bottom", "top", "left", "
  * The default options: safe, numbered, highlighted, with notes embedded.
  * @return {Options} a fresh option set a caller can copy and adjust
  */
-export func defaults() {
+export func defaults() as Options {
     return Options{
         theme: "",
         mode: "",
@@ -161,7 +161,7 @@ func startError(message as string) {
  * @return {bool} true for open; false for closed or ""
  * @throws {Error} kind "start" for any other value
  */
-export func openClosed(name as string, value as string) {
+export func openClosed(name as string, value as string) as bool {
     def v as string init strings.lower($value);
     if ($v == "" or $v == "closed") {
         return false;
@@ -178,7 +178,7 @@ export func openClosed(name as string, value as string) {
  * @return {string} bottom, top, left or right; bottom for ""
  * @throws {Error} kind "start" for any other value
  */
-export func notesPlace(value as string) {
+export func notesPlace(value as string) as string {
     def v as string init strings.lower(strings.trim($value));
     if ($v == "") {
         return NOTES_PLACES[0];
@@ -198,7 +198,7 @@ export func notesPlace(value as string) {
  * @param words {locale.Words} the slideshow's words
  * @return {string} the heading, plain text
  */
-export func notesTitle(deck as slides.Deck, opts as Options, words as locale.Words) {
+export func notesTitle(deck as slides.Deck, opts as Options, words as locale.Words) as string {
     def title as string init strings.trim(startValue($deck, $opts.notesTitle, "notes-title"));
     if ($title == "") {
         return $words.notes;
@@ -216,7 +216,7 @@ export func notesTitle(deck as slides.Deck, opts as Options, words as locale.Wor
  * @throws {Error} kind "start" on a bad value, a slide past the end, or open
  *     notes in a page built without them
  */
-export func pickStart(deck as slides.Deck, opts as Options) {
+export func pickStart(deck as slides.Deck, opts as Options) as Start {
     def out as Start init Start{notes: false, slide: 1, overview: false, notesPlace: "bottom"};
     $out.notes = openClosed("notes", startValue($deck, $opts.startNotes, "notes"));
     $out.notesPlace = notesPlace(startValue($deck, $opts.notesPlace, "notes-place"));
@@ -266,7 +266,7 @@ func startAttributes(start as Start) {
  * @param opts {Options} the caller's options
  * @return {string} the theme name as given
  */
-export func themeName(deck as slides.Deck, opts as Options) {
+export func themeName(deck as slides.Deck, opts as Options) as string {
     if (strings.trim($opts.theme) != "") {
         return $opts.theme;
     }
@@ -281,7 +281,7 @@ export func themeName(deck as slides.Deck, opts as Options) {
  * @return {string} "light" or "dark"
  * @throws {Error} kind "theme" on any other value
  */
-export func pickMode(deck as slides.Deck, opts as Options) {
+export func pickMode(deck as slides.Deck, opts as Options) as string {
     return theme.mode(startValue($deck, $opts.mode, "mode"));
 }
 
@@ -292,7 +292,7 @@ export func pickMode(deck as slides.Deck, opts as Options) {
  * @return {theme.Theme} the theme's palette for the opening mode
  * @throws {Error} kind "theme" when the theme or the mode is unknown
  */
-export func pickTheme(deck as slides.Deck, opts as Options) {
+export func pickTheme(deck as slides.Deck, opts as Options) as theme.Theme {
     return theme.theme(themeName($deck, $opts), pickMode($deck, $opts));
 }
 
@@ -303,7 +303,7 @@ export func pickTheme(deck as slides.Deck, opts as Options) {
  * @return {theme.Stage} the geometry to use
  * @throws {Error} kind "theme" when either name is unknown
  */
-export func pickStage(deck as slides.Deck, opts as Options) {
+export func pickStage(deck as slides.Deck, opts as Options) as theme.Stage {
     if (strings.trim($opts.ratio) != "") {
         return theme.stage($opts.ratio);
     }
@@ -314,7 +314,7 @@ export func pickStage(deck as slides.Deck, opts as Options) {
  * Every slide transition the slideshow knows, in listing order.
  * @return {list of string} the names `pickTransition` accepts
  */
-export func transitions() {
+export func transitions() as list of string {
     return ["none", "fade", "slide", "zoom"];
 }
 
@@ -328,7 +328,7 @@ export func transitions() {
  * @return {string} one of `transitions()`
  * @throws {Error} kind "theme" when the chosen name is unknown
  */
-export func pickTransition(deck as slides.Deck, opts as Options) {
+export func pickTransition(deck as slides.Deck, opts as Options) as string {
     def want as string init strings.lower(strings.trim($opts.transition));
     if ($want == "") {
         $want = strings.lower(slides.metaOr($deck.meta, "transition", DEFAULT_TRANSITION));
@@ -355,7 +355,7 @@ export func pickTransition(deck as slides.Deck, opts as Options) {
  * @param value {string} the raw value
  * @return {string} the value with `&`, `<`, `>` and `"` replaced by entities
  */
-export func attrValue(value as string) {
+export func attrValue(value as string) as string {
     return strings.replace(html.escape($value), "\"", "&quot;");
 }
 
@@ -367,7 +367,7 @@ export func attrValue(value as string) {
  * @return {bool} true when both allow it
  * @throws {Error} kind "highlight" when the deck's value is not true or false
  */
-export func pickHighlight(deck as slides.Deck, opts as Options) {
+export func pickHighlight(deck as slides.Deck, opts as Options) as bool {
     def wanted as bool init highlight.enabled(slides.metaOr($deck.meta, "highlight", ""));
     return $opts.highlight and $wanted;
 }
@@ -384,7 +384,7 @@ export func pickHighlight(deck as slides.Deck, opts as Options) {
  *     `embedded`
  * @return {string} the slide's inner HTML
  */
-export func body(slide as slides.Slide, opts as Options) {
+export func body(slide as slides.Slide, opts as Options) as string {
     def tree as doctree.Node init markdown.parse($slide.body);
     def maths as list of string init [];
     if (mathml.holds($tree)) {
@@ -412,7 +412,7 @@ export func body(slide as slides.Slide, opts as Options) {
  * @param maths {list of string} the elements, in placeholder order
  * @return {string} the slide with its maths
  */
-export func withMaths(html as string, maths as list of string) {
+export func withMaths(html as string, maths as list of string) as string {
     def out as string init $html;
     for (def k in 0..len($maths)) {
         def mark as string init mathml.placeholder($k);
@@ -429,7 +429,7 @@ export func withMaths(html as string, maths as list of string) {
  * @param embedded {map of string to string} image target to `data:` URL
  * @return {string} the slide with those pictures inline
  */
-export func embed(html as string, embedded as map of string to string) {
+export func embed(html as string, embedded as map of string to string) as string {
     def out as string init $html;
     for (def url in maps.keys($embedded)) {
         $out = strings.replace(
@@ -473,7 +473,7 @@ export def struct Marked {
  * @param rawHtml {bool} pass raw HTML in the Markdown through unescaped
  * @return {string} the rendered HTML
  */
-export func highlighted(md as string, rawHtml as bool) {
+export func highlighted(md as string, rawHtml as bool) as string {
     return highlightedTree(markdown.parse($md), $md, $rawHtml);
 }
 
@@ -484,7 +484,7 @@ export func highlighted(md as string, rawHtml as bool) {
  * @param rawHtml {bool} pass raw HTML in the Markdown through unescaped
  * @return {string} the rendered HTML
  */
-export func highlightedTree(tree as doctree.Node, md as string, rawHtml as bool) {
+export func highlightedTree(tree as doctree.Node, md as string, rawHtml as bool) as string {
     def prefix as string init placeholderPrefix($md);
     def marked as Marked init markCode($tree, $prefix, 0);
     # A zero value, as `markdown.toHtmlWith` builds it: a literal of another
@@ -508,7 +508,7 @@ export func highlightedTree(tree as doctree.Node, md as string, rawHtml as bool)
  * @param md {string} the Markdown source
  * @return {string} letters only
  */
-export func placeholderPrefix(md as string) {
+export func placeholderPrefix(md as string) as string {
     def prefix as string init "cantripcode";
     while (strings.contains($md, $prefix)) {
         $prefix = $prefix + "q";
@@ -534,7 +534,7 @@ func placeholder(prefix as string, index as int) {
  * @param first {int} the index the first block found here takes
  * @return {Marked} the rewritten subtree and the blocks taken out of it
  */
-export func markCode(node as doctree.Node, prefix as string, first as int) {
+export func markCode(node as doctree.Node, prefix as string, first as int) as Marked {
     def out as doctree.Node init $node;
     def codes as list of CodeBlock init [];
     if ($node.kind == "code" and highlight.handles($node.lang)) {
@@ -566,7 +566,7 @@ export func markCode(node as doctree.Node, prefix as string, first as int) {
  * @param html {string} HTML from the Markdown renderer
  * @return {string} the same HTML with prose key caps as real elements
  */
-export func keyCaps(html as string) {
+export func keyCaps(html as string) as string {
     def parts as list of string init [];
     def at as int init 0;
     while ($at < len($html)) {
@@ -592,7 +592,7 @@ export func keyCaps(html as string) {
  * @param text {string} HTML known to hold no code element
  * @return {string} the text with its escaped key-cap tags restored
  */
-export func unescapeKbd(text as string) {
+export func unescapeKbd(text as string) as string {
     def out as string init strings.replace($text, "&lt;kbd&gt;", "<kbd>");
     return strings.replace($out, "&lt;/kbd&gt;", "</kbd>");
 }
@@ -604,7 +604,7 @@ export func unescapeKbd(text as string) {
  * @param opts {Options} the caller's options
  * @return {string} one `<section class="cantrip-slide">` element
  */
-export func section(slide as slides.Slide, total as int, opts as Options) {
+export func section(slide as slides.Slide, total as int, opts as Options) as string {
     return sectionIn($slide, $total, $opts, locale.words("en"));
 }
 
@@ -616,7 +616,11 @@ export func section(slide as slides.Slide, total as int, opts as Options) {
  * @param words {locale.Words} the slideshow's words
  * @return {string} one `<section class="cantrip-slide">` element
  */
-export func sectionIn(slide as slides.Slide, total as int, opts as Options, words as locale.Words) {
+export func sectionIn(
+    slide as slides.Slide,
+    total as int,
+    opts as Options,
+    words as locale.Words) as string {
     def out as string init "<section class=\"cantrip-slide\" id=\"cantrip-slide-" +
         convert.toString($slide.number) + "\" data-n=\"" +
         convert.toString($slide.number) + "\" aria-label=\"" +
@@ -647,7 +651,7 @@ export func sectionIn(slide as slides.Slide, total as int, opts as Options, word
  * @param slide {slides.Slide} the slide to label
  * @return {string} the slide's title, else "Slide N"
  */
-export func label(slide as slides.Slide) {
+export func label(slide as slides.Slide) as string {
     return labelIn($slide, locale.words("en"));
 }
 
@@ -657,7 +661,7 @@ export func label(slide as slides.Slide) {
  * @param words {locale.Words} the slideshow's words
  * @return {string} the slide's title, else the word for a slide and its number
  */
-export func labelIn(slide as slides.Slide, words as locale.Words) {
+export func labelIn(slide as slides.Slide, words as locale.Words) as string {
     if (strings.trim($slide.title) != "") {
         return $slide.title;
     }
@@ -669,7 +673,7 @@ export func labelIn(slide as slides.Slide, words as locale.Words) {
  * @param deck {slides.Deck} the deck to summarize
  * @return {string} the `<div id="cantrip-overview">` element, hidden by default
  */
-export func overview(deck as slides.Deck) {
+export func overview(deck as slides.Deck) as string {
     def words as locale.Words init locale.words(language($deck));
     # Collected and joined once: growing one string per slide copied the
     # whole grid on every pass, quadratic in the slide count.
@@ -695,7 +699,7 @@ export func overview(deck as slides.Deck) {
  * @return {string} everything from `<head>` to `</head>`
  * @throws {Error} kind "theme" when the theme name is unknown
  */
-export func head(deck as slides.Deck, name as string, s as theme.Stage) {
+export func head(deck as slides.Deck, name as string, s as theme.Stage) as string {
     return headWith($deck, $name, $s, "");
 }
 
@@ -708,7 +712,11 @@ export func head(deck as slides.Deck, name as string, s as theme.Stage) {
  * @return {string} the `<head>` element
  * @throws {Error} kind "theme" when the theme name is unknown
  */
-export func headWith(deck as slides.Deck, name as string, s as theme.Stage, favicon as string) {
+export func headWith(
+    deck as slides.Deck,
+    name as string,
+    s as theme.Stage,
+    favicon as string) as string {
     def light as theme.Theme init theme.theme($name, "light");
     def dark as theme.Theme init theme.theme($name, "dark");
     def title as string init $deck.title;
@@ -749,7 +757,7 @@ export func headWith(deck as slides.Deck, name as string, s as theme.Stage, favi
  * The keyboard-help overlay.
  * @return {string} the `<div id="cantrip-help">` element, hidden by default
  */
-export func helpPanel() {
+export func helpPanel() as string {
     return helpPanelIn(locale.words("en"));
 }
 
@@ -758,7 +766,7 @@ export func helpPanel() {
  * @param words {locale.Words} the slideshow's words
  * @return {string} the `<div id="cantrip-help">` element, hidden by default
  */
-export func helpPanelIn(words as locale.Words) {
+export func helpPanelIn(words as locale.Words) as string {
     def rows as list of string init [
         helpRow('<kbd>&rarr;</kbd> <kbd>space</kbd> <kbd>n</kbd>', $words.nextSlide),
         helpRow('<kbd>&larr;</kbd> <kbd>p</kbd>', $words.previousSlide),
@@ -794,7 +802,7 @@ func helpRow(keys as string, what as string) {
  * @param withNotes {bool} whether the page carries the notes panel
  * @return {string} the `<nav id="cantrip-touchbar">` element
  */
-export func touchBar(withNotes as bool) {
+export func touchBar(withNotes as bool) as string {
     return touchBarIn($withNotes, locale.words("en"));
 }
 
@@ -804,7 +812,7 @@ export func touchBar(withNotes as bool) {
  * @param words {locale.Words} the slideshow's words
  * @return {string} the `<nav id="cantrip-touchbar">` element
  */
-export func touchBarIn(withNotes as bool, words as locale.Words) {
+export func touchBarIn(withNotes as bool, words as locale.Words) as string {
     def svg as string init '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
         'stroke-width="2" aria-hidden="true">';
     def parts as list of string init [
@@ -842,7 +850,7 @@ export func touchBarIn(withNotes as bool, words as locale.Words) {
  * @throws {Error} kind "theme" when the theme or ratio name is unknown
  * @throws {Error} kind "highlight" when the deck's `highlight:` is not true or false
  */
-export func render(deck as slides.Deck, opts as Options) {
+export func render(deck as slides.Deck, opts as Options) as string {
     def name as string init themeName($deck, $opts);
     def mode as string init pickMode($deck, $opts);
     def s as theme.Stage init pickStage($deck, $opts);
@@ -887,7 +895,7 @@ export func render(deck as slides.Deck, opts as Options) {
  * @param deck {slides.Deck} the deck being rendered
  * @return {string} a BCP 47 language tag
  */
-export func language(deck as slides.Deck) {
+export func language(deck as slides.Deck) as string {
     return slides.metaOr($deck.meta, "lang", "en");
 }
 
@@ -899,7 +907,7 @@ export func language(deck as slides.Deck) {
  * contain a single quote.
  * @return {string} the slideshow's JavaScript, without its `<script>` tags
  */
-export func script() {
+export func script() as string {
     return '
 (function () {
     "use strict";
@@ -1348,7 +1356,7 @@ export func script() {
  * @param ms {int} the polling interval in milliseconds
  * @return {string} the JavaScript, without its `<script>` tags
  */
-export func reloadScript(path as string, ms as int) {
+export func reloadScript(path as string, ms as int) as string {
     return '(function () {
     "use strict";
     var seen = null;
@@ -1376,7 +1384,7 @@ export func reloadScript(path as string, ms as int) {
  * @return {string} the page with the script, or with it appended when the page
  *     has no `</body>`
  */
-export func withScript(page as string, script as string) {
+export func withScript(page as string, script as string) as string {
     def tag as string init "<script>" + $script + "</script>";
     def parts as list of string init strings.split($page, "</body>");
     if (len($parts) < 2) {
@@ -1392,7 +1400,7 @@ export func withScript(page as string, script as string) {
  * @param message {string} the error message
  * @return {string} a small HTML document
  */
-export func errorPage(message as string) {
+export func errorPage(message as string) as string {
     return '<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>cantrip: the deck does not build</title>
 <style>body { font: 16px/1.5 sans-serif; margin: 3em; color: #1a1a1a; background: #fff; }

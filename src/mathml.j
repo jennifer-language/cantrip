@@ -49,7 +49,7 @@ def const UNSAFE as list of string init ["href", "src", "style"];
  * The MathML namespace.
  * @return {string} the namespace URI
  */
-export func namespace() {
+export func namespace() as string {
     return NS;
 }
 
@@ -82,7 +82,7 @@ func safeElement(e as xml.Value) {
  * @param markup {string} the element as text
  * @return {bool} true when it is accepted
  */
-export func accepted(markup as string) {
+export func accepted(markup as string) as bool {
     def text as string init strings.trim($markup);
     if (not regex.matches(OPENER, $text)) {
         return false;
@@ -102,7 +102,7 @@ export func accepted(markup as string) {
  * @param markup {string} an accepted element
  * @return {string} the TeX source
  */
-export func texOf(markup as string) {
+export func texOf(markup as string) as string {
     return annotationIn(xml.decode(strings.trim($markup)));
 }
 
@@ -125,7 +125,7 @@ func annotationIn(e as xml.Value) {
  * @param markup {string} an accepted element
  * @return {bool} true for display maths
  */
-export func isDisplay(markup as string) {
+export func isDisplay(markup as string) as bool {
     def root as xml.Value init xml.decode(strings.trim($markup));
     return xml.hasAttr($root, "display") and xml.attr($root, "display") == "block";
 }
@@ -161,7 +161,7 @@ export def struct Run {
  * @param nodes {list of doctree.Node} a node's children
  * @return {list of Run} the runs
  */
-export func runs(nodes as list of doctree.Node) {
+export func runs(nodes as list of doctree.Node) as list of Run {
     def out as list of Run;
     def i as int init 0;
     while ($i < len($nodes)) {
@@ -222,7 +222,7 @@ func joined(nodes as list of doctree.Node, first as int, last as int) {
  * @param n {doctree.Node} a block node
  * @return {string} the markup, or ""
  */
-export func blockMarkup(n as doctree.Node) {
+export func blockMarkup(n as doctree.Node) as string {
     if ($n.kind != "html_block" or not regex.matches(OPENER, strings.trim($n.text))) {
         return "";
     }
@@ -237,7 +237,7 @@ export func blockMarkup(n as doctree.Node) {
  * @param n {doctree.Node} the node
  * @return {bool} true when it does
  */
-export func holds(n as doctree.Node) {
+export func holds(n as doctree.Node) as bool {
     if (blockMarkup($n) != "") {
         return true;
     }
@@ -292,7 +292,7 @@ func textNode(kind as string, text as string) {
  * @param n {int} the element's number
  * @return {string} the placeholder
  */
-export func placeholder(n as int) {
+export func placeholder(n as int) as string {
     return convert.fromCodepoint(0xE000) + "cantrip-mathml-" + convert.toString($n) +
         convert.fromCodepoint(0xE001);
 }
@@ -352,7 +352,7 @@ func centredTex(tex as string, chars as int) {
  * @param chars {int} the column width in monospace characters, for "tex"
  * @return {Rewritten} the tree, and the elements taken out
  */
-export func rewrite(n as doctree.Node, mode as string, chars as int) {
+export func rewrite(n as doctree.Node, mode as string, chars as int) as Rewritten {
     def taken as list of string;
     def r as Rewritten init walk($n, $mode, $chars, $taken);
     return $r;

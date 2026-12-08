@@ -913,7 +913,7 @@ func rulesC() {
  * Every language this highlighter knows, in listing order.
  * @return {list of Lang} the rule tables
  */
-export func languages() {
+export func languages() as list of Lang {
     return [
         rulesJennifer(),
         rulesPhp(),
@@ -937,7 +937,7 @@ export func languages() {
  * @param tag {string} the tag as written after the fence, any case
  * @return {Lang} the language's rules; an empty `name` when it is not known
  */
-export func language(tag as string) {
+export func language(tag as string) as Lang {
     def want as string init strings.lower(strings.trim($tag));
     if ($want != "") {
         for (def l in languages()) {
@@ -954,7 +954,7 @@ export func language(tag as string) {
  * @param tag {string} the fence's language tag
  * @return {bool} true when the block can be highlighted
  */
-export func handles(tag as string) {
+export func handles(tag as string) as bool {
     return language($tag).name != "";
 }
 
@@ -965,7 +965,7 @@ export func handles(tag as string) {
  * @param text {string} its contents
  * @return {string} a tag `handles` accepts, or "" for plain text
  */
-export func guess(name as string, text as string) {
+export func guess(name as string, text as string) as string {
     def parts as list of string init strings.split(strings.lower($name), "/");
     def base as string init $parts[len($parts) - 1];
     if ($base == "dockerfile" or strings.startsWith($base, "dockerfile.")) {
@@ -1005,7 +1005,7 @@ export func guess(name as string, text as string) {
  * @return {bool} whether code blocks are highlighted
  * @throws {Error} kind "highlight" for any other value
  */
-export func enabled(value as string) {
+export func enabled(value as string) as bool {
     def v as string init strings.lower(strings.trim($value));
     if ($v == "" or $v == "true") {
         return true;
@@ -1425,7 +1425,7 @@ func keepsFresh(cs as list of string, i as int, l as Lang) {
  * @param tag {string} the fence's language tag
  * @return {list of Token} the runs, in order
  */
-export func tokens(code as string, tag as string) {
+export func tokens(code as string, tag as string) as list of Token {
     def l as Lang init language($tag);
     def out as list of Token init [];
     if ($l.name == "") {
@@ -1483,7 +1483,7 @@ export func tokens(code as string, tag as string) {
  * @param tag {string} the fence's language tag
  * @return {string} the escaped, highlighted HTML
  */
-export func toHtml(code as string, tag as string) {
+export func toHtml(code as string, tag as string) as string {
     def parts as list of string init [];
     for (def t in tokens($code, $tag)) {
         if ($t.cls == "") {

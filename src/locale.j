@@ -77,7 +77,7 @@ export def struct Words {
  * The languages with a table of their own, by primary subtag.
  * @return {list of string} the codes `words` knows
  */
-export func languages() {
+export func languages() as list of string {
     return ["en", "de", "es", "fr", "it", "ja", "nl", "pl", "pt", "ru", "zh"];
 }
 
@@ -86,7 +86,7 @@ export func languages() {
  * @param tag {string} a BCP 47 tag, as a deck's `lang:` writes it
  * @return {string} the language code, "" for an empty tag
  */
-export func primary(tag as string) {
+export func primary(tag as string) as string {
     def bare as string init strings.lower(strings.trim($tag));
     def cut as string init strings.replace($bare, "_", "-");
     def parts as list of string init strings.split($cut, "-");
@@ -127,7 +127,7 @@ func one(w as list of string) {
  * @param tag {string} the deck's language tag, "" for none
  * @return {Words} that language's words, or English
  */
-export func words(tag as string) {
+export func words(tag as string) as Words {
     match (primary($tag)) {
         when "de" {
             return one([
@@ -434,6 +434,6 @@ export func words(tag as string) {
  * @param tag {string} a language tag
  * @return {bool} true when `words` speaks it
  */
-export func knows(tag as string) {
+export func knows(tag as string) as bool {
     return lists.contains(languages(), primary($tag));
 }

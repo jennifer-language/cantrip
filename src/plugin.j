@@ -69,7 +69,7 @@ export def const NOWHERE as string init "not found";
  * reaches both outputs).
  * @return {list of string} the feature names
  */
-export func features() {
+export func features() as list of string {
     return ["files", "mathml"];
 }
 
@@ -157,7 +157,7 @@ func configError(file as string, message as string) {
  * @param key {string} the key
  * @return {string} the escaped key
  */
-export func pointerKey(key as string) {
+export func pointerKey(key as string) as string {
     return strings.replace(strings.replace($key, "~", "~0"), "/", "~1");
 }
 
@@ -169,7 +169,7 @@ export func pointerKey(key as string) {
  * @param ptr {string} the node's pointer
  * @return {string} the node as JSON
  */
-export func jsonOf(doc as toml.Value, ptr as string) {
+export func jsonOf(doc as toml.Value, ptr as string) as string {
     match (toml.typeOf($doc, $ptr)) {
         when "map" {
             def parts as list of string;
@@ -235,7 +235,7 @@ func localText(doc as toml.Value, ptr as string, form as string) {
  * @param name {string} the table name
  * @return {bool} true when it is usable
  */
-export func usableName(name as string) {
+export func usableName(name as string) as bool {
     return $name != "" and $name != "." and $name != ".." and not strings.contains($name, "/") and
         not strings.contains($name, "\\");
 }
@@ -273,7 +273,7 @@ func argsOf(doc as toml.Value, ptr as string, file as string, name as string) {
  * @throws {Error} kind "plugin" for a malformed file, an unknown key, a
  *   renderer table, a bad `command` or `args`, or an unusable table name
  */
-export func parseConfig(text as string, file as string) {
+export func parseConfig(text as string, file as string) as list of Plugin {
     def out as list of Plugin;
     def doc as toml.Value init toml.decode('');
     try {
@@ -335,7 +335,7 @@ export func parseConfig(text as string, file as string) {
  * @param spec {Plugin} the configured plugin
  * @return {list of string} one or two commands
  */
-export func candidates(spec as Plugin) {
+export func candidates(spec as Plugin) as list of string {
     if ($spec.command == "cantrip-" + $spec.name) {
         return [$spec.command, "grimoire-" + $spec.name];
     }
@@ -380,7 +380,7 @@ export func request(
     spec as Plugin,
     chapters as list of Chapter,
     files as string,
-    generated as string) {
+    generated as string) as string {
     def outline as list of string;
     def texts as list of string;
     for (def k in 0..len($chapters)) {
@@ -421,7 +421,7 @@ export func request(
  * @throws {Error} kind "plugin" for a reply that is not api 1 JSON or that
  *   rewrites a file the deck does not have
  */
-export func merge(spec as Plugin, chapters as list of Chapter, reply as string) {
+export func merge(spec as Plugin, chapters as list of Chapter, reply as string) as list of Chapter {
     def doc as json.Value init json.decode('{}');
     try {
         $doc = json.decode($reply);
@@ -468,7 +468,7 @@ func padded(text as string, width as int) {
  * @param plan {list of Resolved} the resolved plugins
  * @return {list of string} one line per plugin
  */
-export func listing(plan as list of Resolved) {
+export func listing(plan as list of Resolved) as list of string {
     def names as int init 0;
     for (def r in $plan) {
         if (len($r.name) > $names) {
@@ -498,7 +498,7 @@ export func listing(plan as list of Resolved) {
  * @param r {Resolved} the resolved plugin
  * @return {string} for example "cantrip-mermaid or grimoire-mermaid"
  */
-export func wanted(r as Resolved) {
+export func wanted(r as Resolved) as string {
     return strings.join(
         candidates(Plugin{name: $r.name, command: $r.command, args: [], settings: '{}'}),
         " or ");
@@ -511,7 +511,7 @@ export func wanted(r as Resolved) {
  * @param plan {list of Resolved} the resolved plugins
  * @return {list of string} one warning per such plugin
  */
-export func concerns(plan as list of Resolved) {
+export func concerns(plan as list of Resolved) as list of string {
     def out as list of string;
     for (def r in $plan) {
         if ($r.origin == IN_DECK) {
@@ -539,7 +539,7 @@ export func concerns(plan as list of Resolved) {
  * @param url {string} an image target as the Markdown writes it
  * @return {string} the path below `_generated`, or ""
  */
-export func generatedPath(url as string) {
+export func generatedPath(url as string) as string {
     def prefix as string init GENERATED + "/";
     if (not strings.startsWith($url, $prefix)) {
         return "";
@@ -559,7 +559,7 @@ export func generatedPath(url as string) {
  * @param name {string} the file name
  * @return {string} the media type
  */
-export func mediaType(name as string) {
+export func mediaType(name as string) as string {
     def lower as string init strings.lower($name);
     if (strings.endsWith($lower, ".svg")) {
         return "image/svg+xml";
@@ -582,7 +582,7 @@ export func mediaType(name as string) {
  * @param rel {string} the path below `_generated`
  * @return {string} the path to load
  */
-export func printable(rel as string) {
+export func printable(rel as string) as string {
     if (strings.endsWith(strings.lower($rel), ".svg")) {
         return $rel[..len($rel) - 4] + ".png";
     }

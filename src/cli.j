@@ -88,7 +88,7 @@ export def const MAX_SLIDES as int init 2000;
  * Every verb the command accepts, in help order.
  * @return {list of string} the subcommand names
  */
-export func commands() {
+export func commands() as list of string {
     return ["build", "html", "pdf", "handout", "highlight", "info", "plugins", "serve", "themes"];
 }
 
@@ -100,7 +100,7 @@ export func commands() {
  * parser serving every subcommand instead of one parser each.
  * @return {args.Parser} the parser `run` parses with
  */
-export func parser() {
+export func parser() as args.Parser {
     def p as args.Parser init args.parser(
         PROGRAM,
         "Turn Markdown into an HTML slideshow and a PDF.");
@@ -163,7 +163,7 @@ export func parser() {
  * @param url {string} the URL as written in the Markdown
  * @return {bool} true when it carries a remote or inline scheme
  */
-export func isRemote(url as string) {
+export func isRemote(url as string) as bool {
     def lower as string init strings.lower(strings.trim($url));
     for (def prefix in REMOTE) {
         if (strings.startsWith($lower, $prefix)) {
@@ -183,7 +183,7 @@ export func isRemote(url as string) {
  * @param text {string} text taken from a deck
  * @return {string} the same text with every control character escaped
  */
-export func printable(text as string) {
+export func printable(text as string) as string {
     def out as list of string init [];
     for (def ch in strings.chars($text)) {
         def cp as int init convert.toCodepoint($ch);
@@ -205,7 +205,7 @@ export func printable(text as string) {
  * @param width {int} the least number of digits
  * @return {string} the digits
  */
-export func hexDigits(n as int, width as int) {
+export func hexDigits(n as int, width as int) as string {
     def digits as string init strings.upper(io.sprintf("%d|base=16", $n));
     while (len($digits) < $width) {
         $digits = "0" + $digits;
@@ -223,7 +223,7 @@ export func hexDigits(n as int, width as int) {
  * @param override {string} the caller's `--out`, or "" for none
  * @return {string} where to write
  */
-export func outputPath(input as string, ext as string, override as string) {
+export func outputPath(input as string, ext as string, override as string) as string {
     if (strings.trim($override) != "") {
         return strings.trim($override);
     }
@@ -238,7 +238,7 @@ export func outputPath(input as string, ext as string, override as string) {
  * @param p {string} a file path
  * @return {string} the path without its final extension
  */
-export func stem(p as string) {
+export func stem(p as string) as string {
     def dir as string init path.dir($p);
     def base as string init path.stem($p);
     if ($dir == "" or $dir == ".") {
@@ -257,7 +257,7 @@ export func stem(p as string) {
  * @throws {Error} kind "cli" for a missing file or a directory, kind "limit"
  *     for a file over `MAX_DECK_BYTES`
  */
-export func readSources(paths as list of string) {
+export func readSources(paths as list of string) as list of plugin.Chapter {
     def out as list of plugin.Chapter;
     if (len($paths) == 0) {
         return $out;
@@ -299,7 +299,7 @@ func tooLarge(p as string, size as int) {
  * @param base {string} the deck's directory, the first file's
  * @return {string} the relative path
  */
-export func relativeTo(p as string, base as string) {
+export func relativeTo(p as string, base as string) as string {
     def dir as string init $base;
     if ($dir == "" or $dir == ".") {
         return path.clean($p);
@@ -318,7 +318,7 @@ export func relativeTo(p as string, base as string) {
  * @return {slides.Deck} the deck; the first file's front matter wins
  * @throws {Error} kind "limit" when the deck holds more than `MAX_SLIDES`
  */
-export func deckFrom(sources as list of plugin.Chapter) {
+export func deckFrom(sources as list of plugin.Chapter) as slides.Deck {
     def out as slides.Deck init slides.Deck{
         title: "",
         author: "",
@@ -362,7 +362,7 @@ export func deckFrom(sources as list of plugin.Chapter) {
  * @throws {Error} kind "cli" for a missing file or a directory, kind "limit"
  *     for a file over `MAX_DECK_BYTES` or a deck over `MAX_SLIDES` slides
  */
-export func readDeck(paths as list of string) {
+export func readDeck(paths as list of string) as slides.Deck {
     return deckFrom(readSources($paths));
 }
 
@@ -383,7 +383,7 @@ export def struct Preprocessed {
  * @return {list of plugin.Plugin} the configured plugins, none without a file
  * @throws {Error} kind "plugin" for a malformed file
  */
-export func pluginsFor(baseDir as string) {
+export func pluginsFor(baseDir as string) as list of plugin.Plugin {
     def file as string init path.join(dirOf($baseDir), plugin.CONFIG_FILE);
     if (not fs.isFile($file)) {
         def none as list of plugin.Plugin;
@@ -405,7 +405,7 @@ func dirOf(dir as string) {
  * @param command {string} a bare program name
  * @return {string} its path, or "" when there is none
  */
-export func onPath(command as string) {
+export func onPath(command as string) as string {
     def raw as string init os.getEnv("PATH");
     for (def dir in strings.split($raw, ":")) {
         if ($dir == "") {
@@ -429,7 +429,7 @@ export func onPath(command as string) {
  * @param baseDir {string} the deck's directory
  * @return {plugin.Resolved} the program, and where it came from
  */
-export func resolve(spec as plugin.Plugin, baseDir as string) {
+export func resolve(spec as plugin.Plugin, baseDir as string) as plugin.Resolved {
     def out as plugin.Resolved init plugin.Resolved{
         name: $spec.name,
         command: $spec.command,
@@ -469,7 +469,7 @@ export func resolve(spec as plugin.Plugin, baseDir as string) {
  * @return {list of plugin.Resolved} one entry per configured plugin
  * @throws {Error} kind "plugin" for a malformed `cantrip.toml`
  */
-export func plan(baseDir as string) {
+export func plan(baseDir as string) as list of plugin.Resolved {
     def out as list of plugin.Resolved;
     for (def spec in pluginsFor($baseDir)) {
         $out[] = resolve($spec, $baseDir);
@@ -484,7 +484,7 @@ export func plan(baseDir as string) {
  * @return {int} always `OK`
  * @throws {Error} kind "plugin" for a malformed `cantrip.toml`
  */
-export func listPlugins(baseDir as string) {
+export func listPlugins(baseDir as string) as int {
     def resolved as list of plugin.Resolved init plan($baseDir);
     if (len($resolved) == 0) {
         io.printf(
@@ -522,7 +522,10 @@ func absolute(dir as string) {
  * @param outDir {string} the directory the outputs are written to
  * @return {plugin.Book} the deck as a book
  */
-export func bookOf(sources as list of plugin.Chapter, baseDir as string, outDir as string) {
+export func bookOf(
+    sources as list of plugin.Chapter,
+    baseDir as string,
+    outDir as string) as plugin.Book {
     def deck as slides.Deck init deckFrom($sources);
     def authors as list of string;
     if ($deck.author != "") {
@@ -587,7 +590,7 @@ export func preprocess(
     sources as list of plugin.Chapter,
     baseDir as string,
     outDir as string,
-    verbose as bool) {
+    verbose as bool) as Preprocessed {
     def specs as list of plugin.Plugin init pluginsFor($baseDir);
     if (len($specs) == 0) {
         return Preprocessed{sources: $sources, root: ""};
@@ -634,7 +637,7 @@ export func preprocess(
  * Remove the scratch directory a build's preprocessors wrote into.
  * @param root {string} the directory, or "" when no preprocessor ran
  */
-export func discard(root as string) {
+export func discard(root as string) as null {
     if ($root != "") {
         fs.removeAll($root);
     }
@@ -647,7 +650,7 @@ export func discard(root as string) {
  * @param root {string} the scratch directory, "" when no preprocessor ran
  * @return {map of string to string} image target to `data:` URL
  */
-export func embeddedImages(deck as slides.Deck, root as string) {
+export func embeddedImages(deck as slides.Deck, root as string) as map of string to string {
     def out as map of string to string init {};
     if ($root == "") {
         return $out;
@@ -691,7 +694,10 @@ export def struct Located {
  * @param verbose {bool} report each picture that was skipped, and why
  * @return {map of string to pdf.Image} pictures keyed by their source URL
  */
-export func loadImages(deck as slides.Deck, baseDir as string, verbose as bool) {
+export func loadImages(
+    deck as slides.Deck,
+    baseDir as string,
+    verbose as bool) as map of string to pdf.Image {
     return loadImagesWith($deck, $baseDir, $verbose, "");
 }
 
@@ -712,7 +718,7 @@ export func loadImagesWith(
     deck as slides.Deck,
     baseDir as string,
     verbose as bool,
-    root as string) {
+    root as string) as map of string to pdf.Image {
     def out as map of string to pdf.Image init {};
     def n as int init 0;
     for (def url in pdfout.imageUrls($deck)) {
@@ -781,7 +787,7 @@ func note(verbose as bool, line as string) {
  * @param baseDir {string} the directory the first input file came from
  * @return {Located} the file to read, or the reason there is none
  */
-export func locate(url as string, baseDir as string) {
+export func locate(url as string, baseDir as string) as Located {
     if (strings.trim($url) == "") {
         return Located{path: "", reason: "not found"};
     }
@@ -819,7 +825,7 @@ export func locate(url as string, baseDir as string) {
  * @param root {string} an absolute, symlink-free directory
  * @return {bool} true when `target` is inside `root`
  */
-export func within(target as string, root as string) {
+export func within(target as string, root as string) as bool {
     def prefix as string init $root;
     if (not strings.endsWith($prefix, "/")) {
         $prefix = $prefix + "/";
@@ -832,7 +838,7 @@ export func within(target as string, root as string) {
  * @param r {args.Result} the parsed command line
  * @return {htmlout.Options} the options to render with
  */
-export func htmlOptions(r as args.Result) {
+export func htmlOptions(r as args.Result) as htmlout.Options {
     def out as htmlout.Options init htmlout.defaults();
     $out.theme = args.asString($r, "theme");
     $out.mode = args.asString($r, "mode");
@@ -860,7 +866,7 @@ export func htmlOptions(r as args.Result) {
  *     other than bottom / top / left / right, or a slide number that is not a
  *     whole number from 1
  */
-export func startFlags(r as args.Result) {
+export func startFlags(r as args.Result) as null {
     for (def name in ["notes-panel", "overview"]) {
         def v as string init strings.trim(args.asString($r, $name));
         if ($v != "" and $v != "open" and $v != "closed") {
@@ -903,7 +909,7 @@ export func startFlags(r as args.Result) {
  * @return {pdfout.Options} the options to render with
  * @throws {Error} kind "cli" when `--bookmarks` is not a number
  */
-export func pdfOptions(r as args.Result) {
+export func pdfOptions(r as args.Result) as pdfout.Options {
     def out as pdfout.Options init pdfout.defaults();
     $out.theme = args.asString($r, "theme");
     $out.ratio = args.asString($r, "ratio");
@@ -921,7 +927,7 @@ export func pdfOptions(r as args.Result) {
  * @return {int} the depth, 0 when the flag was blank
  * @throws {Error} kind "cli" when the value is not a non-negative number
  */
-export func bookmarkDepth(value as string) {
+export func bookmarkDepth(value as string) as int {
     def bare as string init strings.trim($value);
     if ($bare == "") {
         return 0;
@@ -955,7 +961,7 @@ export func bookmarkDepth(value as string) {
  * @param deck {slides.Deck} the deck to check
  * @throws {Error} kind "cli" when the deck is empty
  */
-export func requireSlides(deck as slides.Deck) {
+export func requireSlides(deck as slides.Deck) as null {
     if (len($deck.slides) == 0) {
         throw Error{
             kind: "cli",
@@ -975,7 +981,7 @@ export func requireSlides(deck as slides.Deck) {
  * @return {Written} the byte count; an HTML file has no pages
  * @throws {Error} kind "theme" when a name is unknown
  */
-export func writeHtml(deck as slides.Deck, r as args.Result, target as string) {
+export func writeHtml(deck as slides.Deck, r as args.Result, target as string) as Written {
     return writeHtmlWith($deck, $r, $target, "");
 }
 
@@ -988,7 +994,11 @@ export func writeHtml(deck as slides.Deck, r as args.Result, target as string) {
  * @return {Written} the byte count; an HTML file has no pages
  * @throws {Error} kind "theme" when a name is unknown
  */
-export func writeHtmlWith(deck as slides.Deck, r as args.Result, target as string, root as string) {
+export func writeHtmlWith(
+    deck as slides.Deck,
+    r as args.Result,
+    target as string,
+    root as string) as Written {
     return writeHtmlIn($deck, $r, $target, $root, ".");
 }
 
@@ -1008,7 +1018,7 @@ export func writeHtmlIn(
     r as args.Result,
     target as string,
     root as string,
-    baseDir as string) {
+    baseDir as string) as Written {
     def out as string init renderHtmlIn($deck, $r, $root, $baseDir);
     fs.writeString($target, $out);
     return Written{bytes: len(encoding.encode("utf-8", $out)), pages: 0, lost: []};
@@ -1025,7 +1035,11 @@ export func writeHtmlIn(
  * @throws {Error} kind "theme" when a name is unknown, kind "cli" when the
  *     deck's `favicon:` cannot be used
  */
-export func renderHtmlIn(deck as slides.Deck, r as args.Result, root as string, baseDir as string) {
+export func renderHtmlIn(
+    deck as slides.Deck,
+    r as args.Result,
+    root as string,
+    baseDir as string) as string {
     def opts as htmlout.Options init htmlOptions($r);
     $opts.embedded = embeddedImages($deck, $root);
     $opts.favicon = faviconHref($deck, $baseDir);
@@ -1048,7 +1062,7 @@ export func renderHtmlIn(deck as slides.Deck, r as args.Result, root as string, 
  * @throws {Error} kind "cli" for a missing or refused file, or a type that is
  *     not .png, .svg, .ico, .gif or .jpg
  */
-export func faviconHref(deck as slides.Deck, baseDir as string) {
+export func faviconHref(deck as slides.Deck, baseDir as string) as string {
     def value as string init strings.trim(slides.metaOr($deck.meta, "favicon", ""));
     if ($value == "") {
         return "";
@@ -1096,7 +1110,11 @@ export func faviconHref(deck as slides.Deck, baseDir as string) {
  * @return {Written} the byte count and the page count
  * @throws {Error} kind "theme" when a name is unknown
  */
-export func writePdf(deck as slides.Deck, r as args.Result, target as string, baseDir as string) {
+export func writePdf(
+    deck as slides.Deck,
+    r as args.Result,
+    target as string,
+    baseDir as string) as Written {
     return writePdfWith($deck, $r, $target, $baseDir, "");
 }
 
@@ -1115,7 +1133,7 @@ export func writePdfWith(
     r as args.Result,
     target as string,
     baseDir as string,
-    root as string) {
+    root as string) as Written {
     def opts as pdfout.Options init pdfOptions($r);
     $opts.images = loadImagesWith($deck, $baseDir, args.asBool($r, "verbose"), $root);
     def laid as pdfout.Laid init pdfout.laidOut($deck, $opts);
@@ -1137,7 +1155,7 @@ export func writeHandout(
     deck as slides.Deck,
     r as args.Result,
     target as string,
-    baseDir as string) {
+    baseDir as string) as Written {
     return writeHandoutWith($deck, $r, $target, $baseDir, "");
 }
 
@@ -1156,7 +1174,7 @@ export func writeHandoutWith(
     r as args.Result,
     target as string,
     baseDir as string,
-    root as string) {
+    root as string) as Written {
     def opts as pdfout.Options init pdfOptions($r);
     $opts.images = loadImagesWith($deck, $baseDir, args.asBool($r, "verbose"), $root);
     # Notes printed beside the slides are not printed under them as well.
@@ -1191,7 +1209,7 @@ export func writeHandoutWith(
  * @param deck {slides.Deck} the deck
  * @return {list of string} one entry per slide, "" for a slide without notes
  */
-export func slideNotes(deck as slides.Deck) {
+export func slideNotes(deck as slides.Deck) as list of string {
     def out as list of string init [];
     for (def slide in $deck.slides) {
         $out[] = $slide.notes;
@@ -1210,7 +1228,7 @@ export func slideNotes(deck as slides.Deck) {
  * @param files {list of string} the input files
  * @throws {Error} kind "cli" when the target is one of the inputs
  */
-export func guardInputs(target as string, files as list of string) {
+export func guardInputs(target as string, files as list of string) as null {
     if (not fs.exists($target)) {
         return;
     }
@@ -1238,7 +1256,7 @@ export func guardInputs(target as string, files as list of string) {
  * @param deck {slides.Deck} the deck that was rendered
  * @param pages {int} the page count of the PDF just written
  */
-export func warnOverflow(deck as slides.Deck, pages as int) {
+export func warnOverflow(deck as slides.Deck, pages as int) as null {
     def message as string init overflowMessage(len($deck.slides), $pages);
     if ($message != "") {
         io.eprintf("%s: warning: %s\n", PROGRAM, $message);
@@ -1249,7 +1267,7 @@ export func warnOverflow(deck as slides.Deck, pages as int) {
  * Warn about every character the PDF printed as `?`, one line each.
  * @param lost {list of string} the warnings from the render
  */
-export func warnLost(lost as list of string) {
+export func warnLost(lost as list of string) as null {
     for (def message in $lost) {
         io.eprintf("%s: warning: %s\n", PROGRAM, printable($message));
     }
@@ -1261,7 +1279,7 @@ export func warnLost(lost as list of string) {
  * @param pages {int} how many pages the PDF came to
  * @return {string} a sentence naming the extra pages, else ""
  */
-export func overflowMessage(slideCount as int, pages as int) {
+export func overflowMessage(slideCount as int, pages as int) as string {
     if ($pages <= $slideCount) {
         return "";
     }
@@ -1275,7 +1293,7 @@ export func overflowMessage(slideCount as int, pages as int) {
  * @param deck {slides.Deck} the deck to report on
  * @return {int} always `OK`
  */
-export func report(deck as slides.Deck) {
+export func report(deck as slides.Deck) as int {
     io.printf("%s\n", printable(slides.describe($deck)));
     for (def slide in $deck.slides) {
         def title as string init $slide.title;
@@ -1295,7 +1313,7 @@ export func report(deck as slides.Deck) {
  * List the themes, ratios, and transitions this build ships.
  * @return {int} always `OK`
  */
-export func listThemes() {
+export func listThemes() as int {
     io.printf("themes (each light and dark):\n");
     for (def t in theme.all()) {
         def name as string init $t.name;
@@ -1336,7 +1354,7 @@ export func listThemes() {
  * @param argv {list of string} the arguments, as `os.ARGS` gives them
  * @return {int} `OK`, `FAILED`, or `MISUSE`
  */
-export func run(argv as list of string) {
+export func run(argv as list of string) as int {
     def r as args.Result init args.Result{
         command: "",
         values: {},
@@ -1431,7 +1449,7 @@ export func run(argv as list of string) {
  * @throws {Error} kind "cli" for a missing file or directory or a path outside `out`, kind
  *   "limit" for a file over `MAX_DECK_BYTES`
  */
-export func highlightFiles(files as list of string, out as string) {
+export func highlightFiles(files as list of string, out as string) as int {
     if (len($files) == 0) {
         io.eprintf("%s: highlight needs at least one file\n", PROGRAM);
         return MISUSE;
@@ -1506,7 +1524,7 @@ func highlightOne(p as string) {
  * @return {int} `OK`, or `FAILED` when nothing could be produced
  * @throws {Error} kind "cli" or "theme" on bad input or an unknown name
  */
-export func dispatch(verb as string, files as list of string, r as args.Result) {
+export func dispatch(verb as string, files as list of string, r as args.Result) as int {
     def baseDir as string init path.dir($files[0]);
     if ($verb == "plugins") {
         return listPlugins($baseDir);
@@ -1584,7 +1602,7 @@ export func dispatch(verb as string, files as list of string, r as args.Result) 
  * @param files {list of string} the input files
  * @return {string} the token
  */
-export func fingerprint(files as list of string) {
+export func fingerprint(files as list of string) as string {
     def parts as list of string init [];
     for (def f in $files) {
         if (fs.isFile($f)) {
@@ -1609,7 +1627,7 @@ export func fingerprint(files as list of string) {
  * @param r {args.Result} the parsed command line
  * @return {string} the page
  */
-export func servedPage(files as list of string, r as args.Result) {
+export func servedPage(files as list of string, r as args.Result) as string {
     def script as string init htmlout.reloadScript(RELOAD_PATH, POLL_MS);
     def baseDir as string init path.dir($files[0]);
     try {
@@ -1652,7 +1670,7 @@ func servedUrl(addr as string) {
  * @throws {Error} kind "cli" on `jennifer-tiny`, which has no network; kind
  *     "httpd" when the address cannot be bound
  */
-export func serveDeck(files as list of string, r as args.Result) {
+export func serveDeck(files as list of string, r as args.Result) as int {
     if (not meta.hasCapability("net")) {
         throw Error{
             kind: "cli",
@@ -1709,7 +1727,7 @@ export func serveDeck(files as list of string, r as args.Result) {
  * @param count {int} how many slides it covers
  * @param r {args.Result} the parsed command line, for `--quiet` and `--verbose`
  */
-export func announceFor(target as string, n as int, count as int, r as args.Result) {
+export func announceFor(target as string, n as int, count as int, r as args.Result) as null {
     if (not args.asBool($r, "quiet")) {
         announce($target, $n, $count, args.asBool($r, "verbose"));
     }
@@ -1725,7 +1743,7 @@ export func announceFor(target as string, n as int, count as int, r as args.Resu
  * @param count {int} how many slides it covers
  * @param verbose {bool} add the byte count
  */
-export func announce(target as string, n as int, count as int, verbose as bool) {
+export func announce(target as string, n as int, count as int, verbose as bool) as null {
     if ($verbose) {
         io.printf("wrote %s (%d slide(s), %d bytes)\n", $target, $count, $n);
     } else {

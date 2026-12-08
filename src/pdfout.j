@@ -101,7 +101,7 @@ export def struct Options {
  * it; `--notes` turns it into the presenter's copy.
  * @return {Options} a fresh option set a caller can copy and adjust
  */
-export func defaults() {
+export func defaults() as Options {
     return Options{
         theme: "",
         ratio: "",
@@ -125,7 +125,7 @@ export func defaults() {
  * @return {theme.Theme} the theme's light palette
  * @throws {Error} kind "theme" when the theme or the deck's mode is unknown
  */
-export func pickTheme(deck as slides.Deck, opts as Options) {
+export func pickTheme(deck as slides.Deck, opts as Options) as theme.Theme {
     theme.mode(slides.metaOr($deck.meta, "mode", ""));
     if (strings.trim($opts.theme) != "") {
         return theme.theme($opts.theme, "light");
@@ -140,7 +140,7 @@ export func pickTheme(deck as slides.Deck, opts as Options) {
  * @return {theme.Stage} the geometry to use
  * @throws {Error} kind "theme" when either name is unknown
  */
-export func pickStage(deck as slides.Deck, opts as Options) {
+export func pickStage(deck as slides.Deck, opts as Options) as theme.Stage {
     if (strings.trim($opts.ratio) != "") {
         return theme.stage($opts.ratio);
     }
@@ -153,7 +153,7 @@ export func pickStage(deck as slides.Deck, opts as Options) {
  * @return {doctree.Fill} the matching fill
  * @throws {Error} kind "theme" when the string is not a hex colour
  */
-export func fill(hex as string) {
+export func fill(hex as string) as doctree.Fill {
     def c as theme.Rgb init theme.hexRgb($hex);
     return doctree.rgb($c.red, $c.green, $c.blue);
 }
@@ -167,7 +167,7 @@ export func fill(hex as string) {
  * @param deck {slides.Deck} the deck to scan
  * @return {list of string} each distinct `![alt](url)` target
  */
-export func imageUrls(deck as slides.Deck) {
+export func imageUrls(deck as slides.Deck) as list of string {
     def found as list of string init [];
     def seen as map of string to bool init {};
     for (def slide in $deck.slides) {
@@ -194,7 +194,7 @@ export func imageUrls(deck as slides.Deck) {
  * @param node {doctree.Node} the subtree to walk
  * @return {list of string} the `src` of every image below `node`, in order
  */
-export func collectImages(node as doctree.Node) {
+export func collectImages(node as doctree.Node) as list of string {
     def found as list of string init [];
     if ($node.kind == "image") {
         def src as string init $node.url;
@@ -224,7 +224,7 @@ export func collectImages(node as doctree.Node) {
  * @return {doctree.PdfOptions} options ready for `doctree.renderPdfDoc`
  * @throws {Error} kind "theme" when the theme or ratio name is unknown
  */
-export func layout(deck as slides.Deck, opts as Options) {
+export func layout(deck as slides.Deck, opts as Options) as doctree.PdfOptions {
     def t as theme.Theme init pickTheme($deck, $opts);
     def s as theme.Stage init pickStage($deck, $opts);
     def out as doctree.PdfOptions init doctree.pdfDefaults();
@@ -252,7 +252,7 @@ export func layout(deck as slides.Deck, opts as Options) {
  * @param points {int} a length on the printed page
  * @return {int} the same length before scaling up
  */
-export func shrink(points as int) {
+export func shrink(points as int) as int {
     return $points * SCALE_DEN // SCALE_NUM;
 }
 
@@ -261,7 +261,7 @@ export func shrink(points as int) {
  * @param points {int} a length on the laid-out page
  * @return {int} the same length after scaling up
  */
-export func grow(points as int) {
+export func grow(points as int) as int {
     return $points * SCALE_NUM // SCALE_DEN;
 }
 
@@ -276,7 +276,7 @@ export func grow(points as int) {
  * @param s {theme.Stage} the stage it was laid out for
  * @return {pdf.Document} the same pages at the stage's page size
  */
-export func magnify(doc as pdf.Document, s as theme.Stage) {
+export func magnify(doc as pdf.Document, s as theme.Stage) as pdf.Document {
     def ratio as float init SCALE_NUM / SCALE_DEN;
     def matrix as string init convert.toString($ratio) + " 0 0 " + convert.toString($ratio) +
         " 0 0 cm";
@@ -362,7 +362,7 @@ export func handout(
     doc as pdf.Document,
     s as theme.Stage,
     title as string,
-    label as pdf.PageLabel) {
+    label as pdf.PageLabel) as pdf.Document {
     return handoutWith($doc, $s, $title, $label, []);
 }
 
@@ -388,7 +388,7 @@ export func handoutWith(
     s as theme.Stage,
     title as string,
     label as pdf.PageLabel,
-    notes as list of string) {
+    notes as list of string) as pdf.Document {
     def top as int init HANDOUT_HEIGHT - HANDOUT_MARGIN;
     def heading as string init fitTitle(pdf.toWinAnsi(strings.trim($title), "?"));
     if ($heading != "") {
@@ -572,7 +572,7 @@ func noteColumn(note as string, notesX as float, y as float, h as float) {
  * @param height {float} the room down the column, in points
  * @return {list of string} the lines, top to bottom
  */
-export func noteLayout(notes as string, width as float, height as float) {
+export func noteLayout(notes as string, width as float, height as float) as list of string {
     def out as list of string init [];
     def room as int init convert.toInt(math.floor($height / convert.toFloat(HANDOUT_NOTE_LEADING)));
     if ($room <= 0 or strings.trim($notes) == "") {
@@ -733,7 +733,7 @@ func num(v as float) {
  * @param deck {slides.Deck} the deck being rendered
  * @return {string} the title, "" when the deck has none
  */
-export func handoutTitle(deck as slides.Deck) {
+export func handoutTitle(deck as slides.Deck) as string {
     return strings.trim($deck.title);
 }
 
@@ -745,7 +745,7 @@ export func handoutTitle(deck as slides.Deck) {
  * @param opts {Options} the caller's options
  * @return {pdf.PageLabel} the footer for every handout page
  */
-export func handoutFooter(deck as slides.Deck, opts as Options) {
+export func handoutFooter(deck as slides.Deck, opts as Options) as pdf.PageLabel {
     def out as pdf.PageLabel init footer($deck, $opts);
     $out.left = pdf.toWinAnsi(strings.trim($opts.footer), "?");
     $out.right = "%page% / %pages%";
@@ -766,7 +766,7 @@ export func handoutFooter(deck as slides.Deck, opts as Options) {
  * @param opts {Options} the caller's options
  * @return {pdf.PageLabel} the footer to attach, blank when both halves are off
  */
-export func footer(deck as slides.Deck, opts as Options) {
+export func footer(deck as slides.Deck, opts as Options) as pdf.PageLabel {
     def out as pdf.PageLabel init pdf.pageLabel();
     $out.left = pdf.toWinAnsi(footerText($deck, $opts), "?");
     if ($opts.numbers) {
@@ -783,7 +783,7 @@ export func footer(deck as slides.Deck, opts as Options) {
  * @return {bool} true when both allow it
  * @throws {Error} kind "highlight" when the deck's value is not true or false
  */
-export func pickHighlight(deck as slides.Deck, opts as Options) {
+export func pickHighlight(deck as slides.Deck, opts as Options) as bool {
     def wanted as bool init highlight.enabled(slides.metaOr($deck.meta, "highlight", ""));
     return $opts.highlight and $wanted;
 }
@@ -833,7 +833,10 @@ export def struct Plan {
  *     cannot encode
  * @return {list of Painted} one entry per code block
  */
-export func paintPlan(tree as doctree.Node, colours as theme.Syntax, unencodable as string) {
+export func paintPlan(
+    tree as doctree.Node,
+    colours as theme.Syntax,
+    unencodable as string) as list of Painted {
     def out as list of Painted init [];
     for (def block in codeNodes($tree)) {
         def p as Painted init Painted{coloured: false, lines: []};
@@ -851,7 +854,7 @@ export func paintPlan(tree as doctree.Node, colours as theme.Syntax, unencodable
  * @param node {doctree.Node} the subtree to walk
  * @return {list of doctree.Node} the `code` nodes
  */
-export func codeNodes(node as doctree.Node) {
+export func codeNodes(node as doctree.Node) as list of doctree.Node {
     def out as list of doctree.Node init [];
     if ($node.kind == "code") {
         $out[] = $node;
@@ -876,7 +879,7 @@ export func paintLines(
     text as string,
     lang as string,
     colours as theme.Syntax,
-    unencodable as string) {
+    unencodable as string) as list of PaintLine {
     def ops as map of string to string init {};
     def lines as list of PaintLine init [PaintLine{chars: [], colours: [], italic: []}];
     for (def t in highlight.tokens($text, $lang)) {
@@ -908,7 +911,7 @@ export func paintLines(
  * @param hex {string} the colour, "" for the text colour (black)
  * @return {string} the `r g b rg` line, without its newline
  */
-export func colourOp(hex as string) {
+export func colourOp(hex as string) as string {
     def c as theme.Rgb init theme.Rgb{red: 0, green: 0, blue: 0};
     if ($hex != "") {
         $c = theme.hexRgb($hex);
@@ -933,7 +936,7 @@ func colourLines(c as theme.Rgb) {
  * @param ch {string} one character the standard fonts can encode
  * @return {string} its escaped form
  */
-export func pdfChar(ch as string) {
+export func pdfChar(ch as string) as string {
     def parts as list of string init [];
     for (def b in encoding.encode("windows-1252", $ch)) {
         if ($b == 92) {
@@ -997,7 +1000,7 @@ export def struct Cursor {
  * @param real {doctree.Fill} the shade the panels really have
  * @return {Ink} the operators, ready to write
  */
-export func ink(lay as doctree.PdfOptions, real as doctree.Fill) {
+export func ink(lay as doctree.PdfOptions, real as doctree.Fill) as Ink {
     def size as string init convert.toString($lay.bodySize);
     def out as Ink init Ink{
         mark: colourLines(theme.hexRgb(CODE_MARK)),
@@ -1023,7 +1026,7 @@ export func ink(lay as doctree.PdfOptions, real as doctree.Fill) {
  * @return {int} the index just past the run's last character, -1 when the run
  *     is not the next piece of the line
  */
-export func runEnd(pl as PaintLine, at as int, payload as string) {
+export func runEnd(pl as PaintLine, at as int, payload as string) as int {
     def acc as string init "";
     def k as int init $at;
     while ($k < len($pl.chars) and len($acc) < len($payload)) {
@@ -1045,7 +1048,7 @@ export func runEnd(pl as PaintLine, at as int, payload as string) {
  * @param pen {Ink} the operators to write with
  * @return {list of string} the lines that replace the run's `Tj` line
  */
-export func drawRun(pl as PaintLine, first as int, stop as int, pen as Ink) {
+export func drawRun(pl as PaintLine, first as int, stop as int, pen as Ink) as list of string {
     def out as list of string init [];
     def current as string init "";
     def oblique as bool init false;
@@ -1146,7 +1149,11 @@ export def struct PagePaint {
  * @param start {Cursor} where painting stands as the page begins
  * @return {PagePaint} the new lines and where painting stands after them
  */
-export func paintPage(src as list of string, plan as Plan, pen as Ink, start as Cursor) {
+export func paintPage(
+    src as list of string,
+    plan as Plan,
+    pen as Ink,
+    start as Cursor) as PagePaint {
     def c as Cursor init $start;
     def out as list of string init [];
     def i as int init 0;
@@ -1218,7 +1225,7 @@ export func paintCode(
     doc as pdf.Document,
     plan as Plan,
     lay as doctree.PdfOptions,
-    real as doctree.Fill) {
+    real as doctree.Fill) as pdf.Document {
     def pen as Ink init ink($lay, $real);
     def c as Cursor init Cursor{next: 0, active: false, block: 0, line: 0, at: 0, slanted: false};
     def pages as list of pdf.Page init [];
@@ -1249,7 +1256,7 @@ export func paintCode(
  * @param lay {doctree.PdfOptions} the layout, for the column and the mono font
  * @return {doctree.Node} the tree to lay out
  */
-export func printableMaths(tree as doctree.Node, lay as doctree.PdfOptions) {
+export func printableMaths(tree as doctree.Node, lay as doctree.PdfOptions) as doctree.Node {
     if (not mathml.holds($tree)) {
         return $tree;
     }
@@ -1274,7 +1281,7 @@ export func printableMaths(tree as doctree.Node, lay as doctree.PdfOptions) {
  * @throws {Error} kind "highlight" when the deck's `highlight:` is not true or false
  * @throws {Error} kind "limit" when a document exceeds the parser's budget
  */
-export func document(deck as slides.Deck, opts as Options) {
+export func document(deck as slides.Deck, opts as Options) as pdf.Document {
     return laidOut($deck, $opts).doc;
 }
 
@@ -1301,7 +1308,7 @@ export def struct Laid {
  * @throws {Error} kind "highlight" when the deck's `highlight:` is not true or false
  * @throws {Error} kind "limit" when a document exceeds the parser's budget
  */
-export func laidOut(deck as slides.Deck, opts as Options) {
+export func laidOut(deck as slides.Deck, opts as Options) as Laid {
     return laidOutWith($deck, $opts, {"the footer": footerText($deck, $opts)});
 }
 
@@ -1316,7 +1323,10 @@ export func laidOut(deck as slides.Deck, opts as Options) {
  * @throws {Error} kind "highlight" when the deck's `highlight:` is not true or false
  * @throws {Error} kind "limit" when a document exceeds the parser's budget
  */
-export func laidOutWith(deck as slides.Deck, opts as Options, extra as map of string to string) {
+export func laidOutWith(
+    deck as slides.Deck,
+    opts as Options,
+    extra as map of string to string) as Laid {
     def source as string init slides.kbdToCode(slides.toMarkdown($deck, $opts.notes));
     def lay as doctree.PdfOptions init layout($deck, $opts);
     def tree as doctree.Node init printableMaths(markdown.parse($source), $lay);
@@ -1363,7 +1373,7 @@ export def const LOST_NAMED as int init 8;
 export func lostWarnings(
     missing as list of doctree.MissingGlyph,
     extra as map of string to string,
-    stand as string) {
+    stand as string) as list of string {
     def order as list of string init [];
     def pages as map of string to list of int init {};
     def where as map of string to string init {};
@@ -1438,7 +1448,7 @@ func footed(doc as pdf.Document, label as pdf.PageLabel, opts as Options) {
  * @param opts {Options} the caller's options
  * @return {string} the text as written, before WinAnsi
  */
-export func footerText(deck as slides.Deck, opts as Options) {
+export func footerText(deck as slides.Deck, opts as Options) as string {
     def left as string init strings.trim($opts.footer);
     if ($left == "") {
         return strings.trim($deck.title);
@@ -1459,7 +1469,7 @@ export def const CREDIT_SIZE as int init 8;
  * @param label {pdf.PageLabel} the running footer the document will get
  * @return {pdf.Document} the document with the credit on its first page
  */
-export func credit(doc as pdf.Document, label as pdf.PageLabel) {
+export func credit(doc as pdf.Document, label as pdf.PageLabel) as pdf.Document {
     if (len($doc.pages) == 0) {
         return $doc;
     }
@@ -1496,7 +1506,7 @@ export func credit(doc as pdf.Document, label as pdf.PageLabel) {
  * @throws {Error} kind "theme" when the theme or ratio name is unknown
  * @throws {Error} kind "limit" when a document exceeds the parser's budget
  */
-export func render(deck as slides.Deck, opts as Options) {
+export func render(deck as slides.Deck, opts as Options) as bytes {
     return pdf.render(document($deck, $opts));
 }
 
@@ -1512,7 +1522,7 @@ export func render(deck as slides.Deck, opts as Options) {
  * @return {int} the page count of the PDF `render` would produce
  * @throws {Error} kind "theme" when the theme or ratio name is unknown
  */
-export func pageCount(deck as slides.Deck, opts as Options) {
+export func pageCount(deck as slides.Deck, opts as Options) as int {
     return pdf.getTotalPages(document($deck, $opts));
 }
 
@@ -1523,7 +1533,7 @@ export func pageCount(deck as slides.Deck, opts as Options) {
  * @return {string} the page size, page count, and theme
  * @throws {Error} kind "theme" when the theme or ratio name is unknown
  */
-export func describe(deck as slides.Deck, opts as Options) {
+export func describe(deck as slides.Deck, opts as Options) as string {
     def s as theme.Stage init pickStage($deck, $opts);
     def t as theme.Theme init pickTheme($deck, $opts);
     return convert.toString($s.pageWidth) + "x" + convert.toString($s.pageHeight) +

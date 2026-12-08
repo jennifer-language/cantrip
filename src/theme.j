@@ -143,7 +143,7 @@ export def const MONO as string init "SFMono-Regular, Menlo, Consolas, monospace
  * palette's code shade and accent, as Grimoire's own PDF does.
  * @return {list of Theme} the themes
  */
-export func all() {
+export func all() as list of Theme {
     return [
         Theme{
             name: "plain",
@@ -653,7 +653,7 @@ export func all() {
  * Every theme name this build ships, in listing order.
  * @return {list of string} the names `theme` accepts
  */
-export func names() {
+export func names() as list of string {
     def out as list of string init [];
     for (def t in all()) {
         if (not lists.contains($out, $t.name)) {
@@ -667,7 +667,7 @@ export func names() {
  * The modes every theme comes in.
  * @return {list of string} the names `theme` accepts as a mode
  */
-export func modes() {
+export func modes() as list of string {
     return ["light", "dark", "auto"];
 }
 
@@ -691,7 +691,7 @@ func themeError(message as string) {
  * @return {string} the mode, lower-cased
  * @throws {Error} kind "theme" for any other name
  */
-export func mode(name as string) {
+export func mode(name as string) as string {
     def want as string init strings.lower(strings.trim($name));
     if ($want == "") {
         return DEFAULT_MODE;
@@ -706,7 +706,7 @@ export func mode(name as string) {
  * Every ratio name this build ships, in listing order.
  * @return {list of string} the names `stage` accepts
  */
-export func ratios() {
+export func ratios() as list of string {
     return ["16:9", "16:10", "4:3"];
 }
 
@@ -722,7 +722,7 @@ export func ratios() {
  * @return {Theme} the named theme's palette for that mode
  * @throws {Error} kind "theme" when the name or the mode is unknown
  */
-export func theme(name as string, modeName as string) {
+export func theme(name as string, modeName as string) as Theme {
     def want as string init strings.lower(strings.trim($name));
     if ($want == "") {
         $want = DEFAULT_THEME;
@@ -760,7 +760,7 @@ export func theme(name as string, modeName as string) {
  * @return {Stage} the matching geometry
  * @throws {Error} kind "theme" when the name is not one of `ratios()`
  */
-export func stage(name as string) {
+export func stage(name as string) as Stage {
     def want as string init strings.trim($name);
     if ($want == "") {
         $want = DEFAULT_RATIO;
@@ -806,7 +806,7 @@ export def struct Rgb {
  * @return {Rgb} the three channels
  * @throws {Error} kind "theme" when the string is not a hex colour
  */
-export func hexRgb(hex as string) {
+export func hexRgb(hex as string) as Rgb {
     def bare as string init strings.lower(strings.trim($hex));
     if (strings.startsWith($bare, "#")) {
         $bare = $bare[1..len($bare)];
@@ -837,7 +837,7 @@ export func hexRgb(hex as string) {
  * @return {int} the channel's value, 0-255
  * @throws {Error} kind "theme" when the pair is not hexadecimal
  */
-export func channel(bare as string, at as int) {
+export func channel(bare as string, at as int) as int {
     def pair as string init $bare[$at..$at + 2];
     try {
         return convert.toInt($pair, 16);
@@ -865,7 +865,7 @@ export func channel(bare as string, at as int) {
  * @param dark {bool} whether the palette is the theme's dark one
  * @return {Syntax} the unadjusted token colours
  */
-export func syntaxBase(name as string, dark as bool) {
+export func syntaxBase(name as string, dark as bool) as Syntax {
     if ($name == "solar") {
         def comment as string init "#93a1a1";
         if ($dark) {
@@ -945,7 +945,7 @@ export func syntaxBase(name as string, dark as bool) {
  * @param name {string} the theme's name
  * @return {float} the minimum contrast ratio
  */
-export func minContrast(name as string) {
+export func minContrast(name as string) as float {
     if ($name == "contrast") {
         return HIGH_CONTRAST;
     }
@@ -957,7 +957,7 @@ export func minContrast(name as string) {
  * @param t {Theme} the palette
  * @return {Syntax} the colours the slideshow uses in that palette
  */
-export func syntax(t as Theme) {
+export func syntax(t as Theme) as Syntax {
     return legibleSyntax(syntaxBase($t.name, $t.dark), $t.codeBg, minContrast($t.name));
 }
 
@@ -967,7 +967,7 @@ export func syntax(t as Theme) {
  * @param t {Theme} either palette of the theme
  * @return {Syntax} the colours the PDF draws code with
  */
-export func printSyntax(t as Theme) {
+export func printSyntax(t as Theme) as Syntax {
     return legibleSyntax(syntaxBase($t.name, false), $t.printCodeBg, minContrast($t.name));
 }
 
@@ -999,7 +999,7 @@ func legibleSyntax(s as Syntax, bg as string, minimum as float) {
  * @param cls {string} a highlight.js class without its `hljs-` prefix
  * @return {string} the colour, or "" when the class has none
  */
-export func tokenColour(s as Syntax, cls as string) {
+export func tokenColour(s as Syntax, cls as string) as string {
     match ($cls) {
         when "comment", "meta" { return $s.comment; }
         when "keyword", "name" { return $s.keyword; }
@@ -1021,7 +1021,7 @@ export func tokenColour(s as Syntax, cls as string) {
  * @return {float} 0 for black to 1 for white
  * @throws {Error} kind "theme" when the string is not a hex colour
  */
-export func luminance(hex as string) {
+export func luminance(hex as string) as float {
     def c as Rgb init hexRgb($hex);
     return 0.2126 * linear($c.red) + 0.7152 * linear($c.green) + 0.0722 * linear($c.blue);
 }
@@ -1046,7 +1046,7 @@ func linear(v as int) {
  * @return {float} 1 (no contrast) to 21 (black on white)
  * @throws {Error} kind "theme" when either is not a hex colour
  */
-export func contrast(a as string, b as string) {
+export func contrast(a as string, b as string) as float {
     def la as float init luminance($a);
     def lb as float init luminance($b);
     if ($la < $lb) {
@@ -1067,7 +1067,7 @@ export func contrast(a as string, b as string) {
  * @return {string} a `#rrggbb` colour reaching the ratio
  * @throws {Error} kind "theme" when either is not a hex colour
  */
-export func legible(fg as string, bg as string, minimum as float) {
+export func legible(fg as string, bg as string, minimum as float) as string {
     if (contrast($fg, $bg) >= $minimum) {
         return $fg;
     }
@@ -1106,7 +1106,7 @@ func mix(value as int, target as int, keep as int) {
  * @param c {Rgb} the channels, each 0-255
  * @return {string} the colour, lower-case
  */
-export func rgbHex(c as Rgb) {
+export func rgbHex(c as Rgb) as string {
     return "#" + hexPair($c.red) + hexPair($c.green) + hexPair($c.blue);
 }
 
@@ -1128,7 +1128,7 @@ func hexPair(v as int) {
  * @param name {string} the name to test
  * @return {bool} true when `theme` would accept it
  */
-export func hasTheme(name as string) {
+export func hasTheme(name as string) as bool {
     return lists.contains(names(), strings.lower(strings.trim($name)));
 }
 
@@ -1137,7 +1137,7 @@ export func hasTheme(name as string) {
  * @param name {string} the name to test
  * @return {bool} true when `stage` would accept it
  */
-export func hasRatio(name as string) {
+export func hasRatio(name as string) as bool {
     return lists.contains(ratios(), strings.trim($name));
 }
 
@@ -1156,7 +1156,7 @@ export func hasRatio(name as string) {
  * @param s {Stage} the geometry to render for
  * @return {string} a complete stylesheet, no selectors outside the deck
  */
-export func css(light as Theme, dark as Theme, s as Stage) {
+export func css(light as Theme, dark as Theme, s as Stage) as string {
     def out as string init template();
     $out = strings.replace($out, "%light%", palette($light));
     $out = strings.replace($out, "%dark%", palette($dark));
@@ -1174,7 +1174,7 @@ export func css(light as Theme, dark as Theme, s as Stage) {
  * @param t {Theme} the palette
  * @return {string} the declarations, one per line
  */
-export func palette(t as Theme) {
+export func palette(t as Theme) as string {
     def scheme as string init "light";
     if ($t.dark) {
         $scheme = "dark";
@@ -1196,7 +1196,7 @@ export func palette(t as Theme) {
  * @param s {Syntax} the token colours
  * @return {string} the declarations, one per line
  */
-export func syntaxProperties(s as Syntax) {
+export func syntaxProperties(s as Syntax) as string {
     return "    --syn-comment: " + $s.comment + ";\n" +
         "    --syn-keyword: " + $s.keyword + ";\n" +
         "    --syn-type: " + $s.typeName + ";\n" +
@@ -1216,7 +1216,7 @@ export func syntaxProperties(s as Syntax) {
  * template uses is one `css` actually replaces.
  * @return {string} the stylesheet with `%name%` placeholders intact
  */
-export func template() {
+export func template() as string {
     return '
 :root {
 %light%    --stage-w: %w%;
