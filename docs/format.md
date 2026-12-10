@@ -33,7 +33,9 @@ horizontal rule inside a slide.
 > [!IMPORTANT]
 > A separator inside a fenced code block is content. A slide that shows YAML,
 > front matter, or any other `---` in a code fence stays in one piece. Fences
-> are tracked properly, so a longer fence may contain a shorter one.
+> are tracked properly, so a longer fence may contain a shorter one. A fence
+> that is never closed is an error naming the line that opened it, since it
+> would swallow every slide after it.
 
 ## Front matter describes the deck
 
@@ -57,9 +59,8 @@ lang: en
 ```
 
 Because the block is only recognised on line 1, a deck whose first slide opens
-with a thematic break is never mistaken for one. An unterminated block is
-treated as no front matter at all, so a stray `---` at the top of a file cannot
-swallow the deck.
+with a thematic break is never mistaken for one. A block with no closing `---`
+is an error.
 
 | Key | Used for | Default |
 | --- | -------- | ------- |
@@ -84,11 +85,17 @@ swallow the deck.
 
 Values may be quoted or bare: `title: "A Deck"` and `title: A Deck` agree. A
 value keeps its internal colons, so `ratio: 16:9` reads correctly. Keys are
-matched case-insensitively. A line with no colon, and a line starting with `#`,
-is skipped, so you can comment inside the block.
+matched case-insensitively. A line starting with `#` is a comment, and a blank
+line is skipped.
 
-Any other key is kept and ignored, which means a deck can carry metadata for
-some other tool without upsetting this one.
+Malformed front matter stops the build, with the file and line:
+
+| Error | Example |
+| ----- | ------- |
+| no closing `---` | `---` on line 1 and none after it |
+| a line that is not `name: value` | `just words` |
+| a key not in the table above | `theem: dark` |
+| a key given twice, in any case | `title: A` then `Title: B` |
 
 `--theme`, `--ratio`, and `--transition` on the command line override the file. The file
 overrides the built-in default.
@@ -162,8 +169,8 @@ Notes reach the two outputs differently, and that asymmetry is deliberate:
   copy. `--notes` appends each slide's notes to its page as a quoted block,
   giving you the presenter's copy.
 
-An unterminated `<!-- notes:` is left in the body rather than discarded: losing
-the rest of a slide is the worse failure.
+A `<!-- notes:` with no `-->` after it on its slide is an error naming the
+slide.
 
 The comment is only a note in prose. Inside a fenced code block or an inline
 code span it is content, so a slide can show the syntax - as this page does -
@@ -308,9 +315,10 @@ verbatim passthrough in the HTML output, for block HTML such as a `<div>` on
 lines of its own and for inline tags inside a paragraph alike. Speaker notes
 stay escaped either way. The PDF renderer has no HTML at all.
 
-MathML is not raw HTML: a `<math>` element in the MathML namespace, with
-nothing in it that can run or fetch, reaches the slideshow as markup either
-way, and the PDF prints its TeX source. See [Plugins](plugins.md#mathml).
+MathML is not raw HTML: a `<math>` element made only of the presentation
+MathML elements and attributes on Cantrip's allowlist reaches the slideshow as
+markup either way, and the PDF prints its TeX source. See
+[Plugins](plugins.md#mathml).
 
 The other exception is the key cap. `<kbd>Esc</kbd>` renders as a key in the
 slideshow and as the key's name in the PDF, with or without `--raw-html`.
@@ -335,16 +343,22 @@ cantrip build intro.md middle.md outro.md
 The files are read in order and their slides concatenated, numbered straight
 through. The **first** file's front matter describes the deck; later files
 contribute only slides. Outputs are named after the first file unless `--out`
-says otherwise.
+says otherwise. A file given twice, under any name (`talk.md` and `./talk.md`,
+or a symlink to it), is refused.
 
 ## Size limits
 
-A deck file may be at most 2 MiB, and a deck at most 2,000 slides, counted
-across all its files. Either limit is checked before the slides are parsed, and
-a deck over one is refused with exit code `1` and a message naming the limit.
-A 2,000-slide deck is about 270 KB of Markdown, so neither limit is close to a
-real talk; they keep a runaway or hostile file from taking minutes and
-gigabytes to lay out.
+| Limit | Applies to |
+| ----- | ---------- |
+| 2 MiB | each deck file, and each file a preprocessor rewrites |
+| 2,000 slides | the deck, across all its files |
+| 16 MiB | each picture read: one for the PDF, the `favicon:`, a picture a plugin generated |
+
+Each limit is checked before the file is read or the slides are parsed, and a
+deck over one is refused with exit code `1` and a message naming the limit. A
+2,000-slide deck is about 270 KB of Markdown, so none is close to a real talk;
+they keep a runaway or hostile file from taking minutes and gigabytes to lay
+out, or from being carried whole inside the slideshow.
 
 ## Page breaks
 

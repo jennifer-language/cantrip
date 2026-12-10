@@ -1,9 +1,17 @@
 # Plugins
 
-A plugin is a program Cantrip runs before it renders a deck. It reads the deck
-on standard input as JSON, writes the rewritten Markdown back on standard
-output, and can be written in any language. It is how a deck gets diagrams
-drawn from text, typeset maths, or anything else Cantrip does not do itself.
+A plugin rewrites a deck's Markdown before Cantrip renders it. It is how a
+deck gets diagrams drawn from text, typeset maths, or anything else Cantrip
+does not do itself. It takes the deck as a JSON request and answers with the
+rewritten Markdown as a JSON reply, in one of two ways:
+
+| Mode | What it is | How it runs | Interpreter |
+| ---- | ---------- | ----------- | ----------- |
+| program | an executable, in any language | the request on standard input, the reply on standard output | the default `jennifer` |
+| module | a Jennifer module exporting `reply(request as string) as string` | loaded into Cantrip with the `plugin` library and called | either, `jennifer-tiny` included |
+
+The request and the reply are the same in both modes, and go through the same
+checks.
 
 Cantrip speaks [Grimoire's plugin contract](https://grimoire.jennifer-lang.dev/plugins.html),
 api 1, unchanged. Each file of a deck is a chapter, so a preprocessor written
@@ -41,23 +49,59 @@ inline = true
 
 A `command` with a `/` in it is a path, relative to the deck's directory, used
 as written - which is how a deck points at a plugin it keeps beside itself.
-Every other key in the table is the plugin's own; Cantrip passes the whole
-table through as `plugin.settings` without reading it. The file holds
-`[preprocessor.NAME]` tables and nothing else: presentation stays in the deck's
-front matter.
+
+`module` names a Jennifer module to load in-process instead of a program:
+
+```toml
+[preprocessor.emoji]
+module = "./plugins/emoji.j"
+```
+
+It is found the way a `command` is (a path with a `/` relative to the deck's
+directory, a bare name on `PATH`), must end in `.j`, and takes no `args`; a
+table sets `command` or `module`, not both.
+
+A program found as `cantrip-NAME` or `grimoire-NAME` whose own directory (its
+symlinks resolved) also holds `NAME.j` exporting `reply` runs as that module.
+Grimoire ships its plugins that way, a launcher beside its module, so an
+installed `grimoire-emoji` runs in-process without any setting. Finding out
+whether `NAME.j` exports `reply` loads it, which runs its constant
+initialisers. A `NAME.j` without `reply`, or one that does not load, leaves the
+launcher to run as a program.
+
+| Key | Read by | Meaning |
+| --- | ------- | ------- |
+| `command` | Cantrip | the program to run; default `cantrip-NAME`, then `grimoire-NAME` |
+| `args` | Cantrip | arguments before the request, for a program |
+| `module` | Cantrip | the module to load instead of a program |
+| any other | the plugin | passed through in `plugin.settings`, with the three above |
+
+A value JSON cannot carry (`inf`, `nan`) is a configuration error. The file
+holds `[preprocessor.NAME]` tables and nothing else: presentation stays in the
+deck's front matter.
 
 Preprocessors run in the order the file lists them, each over what the last
-produced, once per build, before anything is rendered. A plugin that exits
-non-zero stops the build, and its standard error is reported:
+produced, once per build, before anything is rendered. A program that exits
+non-zero stops the build, and its standard error is reported; a module whose
+`reply` throws stops it too, with the message and the place it was thrown:
 
 ```
 cantrip: preprocessor katex: exited 1: grimoire-katex: talk.md:12: unclosed math fence
+cantrip: preprocessor emoji: talk.md:1: unknown shortcode :zz: (at /home/ada/talk/emoji.j:2)
 ```
 
-Nothing is discovered automatically. A program has to be named in
+| Failure | Error kind |
+| ------- | ---------- |
+| a plugin not found, a malformed `cantrip.toml`, a program that exits non-zero, a module that does not load, exports no `reply` or throws, a reply that is not api 1 JSON | `plugin` |
+| a reply whose `chapters` is not a list of objects with a string `src` and `content`, names a file twice, or names a file the deck does not have | `plugin` |
+| a cap reached (`limit`), a `timeout`, `closed` or `cancelled`, thrown by a decoder or a module | passed on unchanged |
+
+Nothing is discovered automatically. A plugin has to be named in
 `cantrip.toml` before Cantrip will run it - and once it is, it runs with your
-permissions and can do anything you can. A deck from somebody else that comes
-with a `cantrip.toml` is a program to read before you build it.
+permissions and can do anything you can. A module plugin runs inside Cantrip
+itself: it shares the process, its standard output and its `exit`. A deck from
+somebody else that comes with a `cantrip.toml` is a program to read before you
+build it; `--no-plugins` builds any deck without reading the file at all.
 
 Which is why Cantrip says what it runs:
 
@@ -69,6 +113,7 @@ cantrip build -v talk.md    # the same path, printed as each one starts
 ```
 preprocessor  mermaid  ->  /usr/bin/grimoire-mermaid  (found on PATH)
 preprocessor  katex    ->  /home/ada/talk/tools/grimoire-katex  (in this deck)
+preprocessor  emoji    ->  /usr/share/grimoire/plugins/emoji.j  (module, found on PATH)
 ```
 
 A plugin whose program came from `PATH`, or from outside the deck's directory,
@@ -76,9 +121,12 @@ is reported as a warning on every build - not refused, because the deck naming
 it is the gate, but said out loud. One inside the deck's directory passes
 without comment.
 
-Plugins need the default `jennifer` binary. `jennifer-tiny` cannot start a
-process, so a deck that names a plugin is refused there rather than built with
-the plugin silently skipped. A deck without `cantrip.toml` builds on both.
+A program plugin needs the default `jennifer` binary: `jennifer-tiny` cannot
+start a process, so a deck that names one is refused there rather than built
+with the plugin silently skipped. A module plugin runs on both, unless its
+`# pragma-jennifer-capability` header asks for something `jennifer-tiny` lacks
+(`exec`, `net`); then the build stops with an error naming the plugin. A deck
+without `cantrip.toml` builds on both.
 
 ## Generated pictures
 
@@ -105,11 +153,20 @@ fix is to rename it.
 
 A `<math>` element in the MathML namespace reaches the slideshow as markup,
 inline in a paragraph or as a block of its own, with or without `--raw-html`.
-That is what `grimoire-katex` writes. An element is taken as MathML only when it
-is well-formed XML, every element in it is in the MathML namespace, and no
-attribute can run or fetch anything (`on...`, `href`, `src`, `style`, or one in
-another namespace); anything else is raw HTML, escaped unless `--raw-html` says
-otherwise.
+That is what `grimoire-katex` writes. An element is taken as MathML only when
+it passes every check below; anything else is raw HTML, escaped unless
+`--raw-html` says otherwise.
+
+| Check | Why |
+| ----- | --- |
+| well-formed XML, one `<math>` element | the tree checked is the tree drawn |
+| every element unprefixed, in the MathML namespace, and presentation MathML or `semantics` / `annotation` | `annotation-xml` and anything else are left out |
+| `mi`, `mn`, `mo`, `ms`, `mtext`, `annotation` and `mspace` hold text only | a browser parses the children of the first five as HTML, so an `<img>` or `<script>` there would run |
+| every attribute presentational (`mathvariant`, `display`, `stretchy`, ...) | no `on...`, `href`, `src`, `style`, `class` or namespaced attribute |
+
+The slideshow carries the element written out again from the parsed tree, not
+the text the deck holds: a comment or a CDATA section, which a browser's HTML
+parser reads differently from XML, does not reach the page.
 
 The PDF cannot typeset maths, so it prints the TeX source the element carries in
 `<annotation encoding="application/x-tex">`, in monospace: in the line for
@@ -119,6 +176,18 @@ inline maths, centred on its own lines for display maths.
 
 The request and the reply are Grimoire's, described in full in
 [Grimoire's plugin chapter](https://grimoire.jennifer-lang.dev/plugins.html#writing-one).
+A program reads the request on standard input and writes the reply to standard
+output. A module exports
+
+```jennifer
+export func reply(request as string) as string { ... }
+```
+
+taking the same request and returning the same reply, and throws on failure; a
+struct it throws carries `kind` and `message`. It is loaded once per build. A
+plugin can be both: a launcher that hands standard input to the module's
+`reply`, with the module beside it as `NAME.j`.
+
 What a deck puts in the request:
 
 | | |
@@ -135,8 +204,9 @@ What a deck puts in the request:
 | `chapters` | every input file, front matter included, with its path relative to the deck's directory |
 
 The reply may be sparse: a file it does not mention is unchanged, and naming one
-the deck does not have is an error. A plugin must be deterministic, and write
-nothing but its reply to standard output.
+the deck does not have, or one file twice, is an error. A plugin must be
+deterministic. A program writes nothing but its reply to standard output; a
+module writes nothing to it at all, since it is Cantrip's.
 
 To be found by name from both tools, publish a plugin as `grimoire-NAME` or
 `cantrip-NAME`: each tries its own prefix first and the other's second.

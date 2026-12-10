@@ -9,9 +9,12 @@ cantrip/
 │   ├── slides.j            the input format: Markdown in, a Deck out
 │   ├── theme.j             palettes, token colours, stage geometry, the stylesheet
 │   ├── highlight.j         code blocks -> highlighted tokens, table-driven
+│   ├── mathml.j            MathML on a slide: the allowlist, and TeX for print
 │   ├── htmlout.j           Deck -> one self-contained HTML slideshow
 │   ├── pdfout.j            Deck -> a paginated PDF
-│   └── cli.j               arguments, files, dispatch, exit codes
+│   ├── plugin.j            preprocessors: configuration, request, reply
+│   ├── locale.j            the slideshow's own words, per language
+│   └── cli.j               arguments, files, plugins, dispatch, exit codes
 ├── scripts/
 │   ├── check.sh            the whole gate, in one command
 │   ├── docblock-check.j    doc coverage and drift
@@ -66,7 +69,13 @@ definition. Both renderers use the same tokens:
   inside the same text object. A `Tj` advances the pen by what it drew, so
   nothing moves and the page count, which the overflow warning reads, is the
   same as without highlighting. A run that is not the expected text leaves the
-  rest of its block plain.
+  rest of its block plain. A block is coloured when its panel is reached and
+  let go at the next, since a colour per character for every block at once is
+  many times the deck's size.
+
+`build` tokenises each block once: `htmlout.renderWith` hands back a class
+string per block (`highlight.classesOf`, one letter per character), and the PDF
+rebuilds the runs from it (`pdfout.Options.classes`).
 
 ## The gate
 

@@ -86,10 +86,22 @@ The slideshow is built when the browser asks for it, exactly as `html` builds
 it, plugins included, so the page is always the deck on disk. A small script in
 the served copy (and only there) polls for changes to the deck, its
 `cantrip.toml` and the files beside it, and reloads the page. A deck that does
-not build shows the error instead, and comes back with the next save. Pictures
-beside the deck are served from its directory. Nothing is written to disk; stop
-it with <kbd>Ctrl</kbd>+<kbd>C</kbd>. It needs the default `jennifer`, since
-`jennifer-tiny` has no network.
+not build shows the error instead, and comes back with the next save. Nothing
+is written to disk; stop it with <kbd>Ctrl</kbd>+<kbd>C</kbd>. It needs the
+default `jennifer`, since `jennifer-tiny` has no network.
+
+What it answers:
+
+| Request | Answer |
+| ------- | ------ |
+| `GET` or `HEAD` of `/` | the slideshow |
+| a picture, video, sound or font file beside the deck (`.png`, `.jpg`, `.svg`, `.webp`, `.mp4`, `.webm`, `.mp3`, `.woff2`, ...) | the file |
+| any other file (`cantrip.toml`, the Markdown, a plugin, a dotfile) | `404` |
+| a method other than `GET` or `HEAD` | `405` |
+| on a loopback address, a `Host` other than `localhost`, `127.x.x.x` or `[::1]` | `403`, so a page elsewhere cannot read the deck by pointing a name at 127.0.0.1 |
+
+An address other machines can reach (`--addr :9000`, `--addr 0.0.0.0:9000`) is
+served with a warning: anyone who can reach it sees the deck and those files.
 
 ## Options
 
@@ -113,6 +125,7 @@ it with <kbd>Ctrl</kbd>+<kbd>C</kbd>. It needs the default `jennifer`, since
 | `--no-numbers` | omit slide numbers | off |
 | `--credit` | on the first slide, "Powered by Jennifer's Cantrip - Markdown into slide decks" and a link to cantrip's repository; in the HTML bottom left on the slide number's line, in the PDF bottom left above the footer text (so in the handout's first slide too) | off |
 | `--raw-html` | pass raw HTML through unescaped | off |
+| `--no-plugins` | run no [preprocessor](plugins.md): `cantrip.toml` is not read, and the deck is built as written | off |
 | `-v`, `--verbose` | report byte counts, and each image skipped and why | off |
 | `-a`, `--addr ADDR` | `serve`: the address to listen on | `127.0.0.1:8080` |
 | `-q`, `--quiet` | print nothing on success; warnings and errors still go to standard error | off |
