@@ -929,56 +929,77 @@ func testHighlightFilesStaysBelowOut() {
 
 # --- preprocessors -----------------------------------------------------
 
-# A plugin in Jennifer, run through `jennifer run`: it checks the request the
-# way a Grimoire plugin would, draws a picture into `plugin.files` (an SVG and
-# the PNG beside it), and rewrites DIAGRAM and MATHS on the first file.
-def const FAKE_PLUGIN as list of string init [
-    'use io;',
+# A plugin in Jennifer, as a module exporting `reply`: it checks the request
+# the way a Grimoire plugin would, draws a picture into `plugin.files` (an SVG
+# and the PNG beside it), and rewrites DIAGRAM and MATHS on the first file.
+def const FAKE_MODULE as list of string init [
     'use json;',
     'use fs;',
     'use path;',
     'use strings;',
     'use images;',
     'use convert;',
-    'def req as json.Value init json.decode(strings.join(io.readLines(), "\n"));',
-    'if (json.asInt($req, "/api") != 1 or json.asString($req, "/kind") != "preprocessor" or',
-    '    json.asString($req, "/features/0") != "files" or',
-    '    json.asString($req, "/plugin/settings/colour") != "red") {',
-    '    io.eprintf("fake: unexpected request\n");',
-    '    exit 3;',
-    '}',
-    'def files as string init json.asString($req, "/plugin/files");',
-    'fs.writeString(path.join($files, "d.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");',
-    'fs.writeBytes(path.join($files, "d.png"), images.encode("png", images.create(4, 4)));',
-    'def text as string init json.asString($req, "/chapters/0/content");',
-    '$text = strings.replace($text, "DIAGRAM", "![d](_generated/fake/d.svg)");',
-    '$text = strings.replace($text, "MATHS", MATHS_ELEMENT);',
-    'def open as string init convert.fromCodepoint(123);',
-    'def close as string init convert.fromCodepoint(125);',
-    'def src as string init json.encode(json.asString($req, "/chapters/0/src"));',
-    'io.printf("%s", $open + "\"api\":1,\"chapters\":[" + $open + "\"src\":" + $src +',
-    '    ",\"content\":" + json.encode($text) + $close + "]" + $close);'
+    'export func reply(request as string) as string {',
+    '    def req as json.Value init json.decode($request);',
+    '    if (json.asInt($req, "/api") != 1 or json.asString($req, "/kind") != "preprocessor" or',
+    '        json.asString($req, "/features/0") != "files" or',
+    '        json.asString($req, "/plugin/settings/colour") != "red") {',
+    '        throw Error{kind: "fake", message: "unexpected request", file: "", line: 0, col: 0};',
+    '    }',
+    '    def files as string init json.asString($req, "/plugin/files");',
+    '    def svg as string init "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";',
+    '    fs.writeString(path.join($files, "d.svg"), $svg);',
+    '    fs.writeBytes(path.join($files, "d.png"), images.encode("png", images.create(4, 4)));',
+    '    def text as string init json.asString($req, "/chapters/0/content");',
+    '    $text = strings.replace($text, "DIAGRAM", "![d](_generated/fake/d.svg)");',
+    '    $text = strings.replace($text, "MATHS", MATHS_ELEMENT);',
+    '    def open as string init convert.fromCodepoint(123);',
+    '    def close as string init convert.fromCodepoint(125);',
+    '    def src as string init json.encode(json.asString($req, "/chapters/0/src"));',
+    '    return $open + "\"api\":1,\"chapters\":[" + $open + "\"src\":" + $src +',
+    '        ",\"content\":" + json.encode($text) + $close + "]" + $close;',
+    '}'
 ];
 
-def const MATHS_ELEMENT as string init '<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi>' +
-    '<annotation encoding="application/x-tex">x^2</annotation></math>';
+# The same plugin as a program: the launcher hands stdin to the module.
+def const FAKE_PLUGIN as list of string init [
+    'use io;',
+    'use strings;',
+    'import "./fakelib.j" as lib;',
+    'io.printf("%s", lib.reply(strings.join(io.readLines(), "\n")));'
+];
 
-# pluginDeck writes a deck, the fake plugin and a cantrip.toml naming it.
+def const MATHS_ELEMENT as string init '<math xmlns="http://www.w3.org/1998/Math/MathML">' +
+    '<mi>x</mi><annotation encoding="application/x-tex">x^2</annotation></math>';
+
+# The deck the fake plugin rewrites.
+def const PLUGGED as string init "---\ntitle: Plugged\nauthor: Ada\nlang: en\n---\n" +
+    "# One\n\nDIAGRAM\n\n---\n\n## Two\n\nInline MATHS here.\n";
+
+# pluginDeck writes a deck, the fake plugin (module and launcher) and a
+# cantrip.toml naming the launcher.
 func pluginDeck(dir as string) {
-    def program as string init strings.replace(
-        strings.join(FAKE_PLUGIN, "\n") + "\n",
+    def module as string init strings.replace(
+        strings.join(FAKE_MODULE, "\n") + "\n",
         "MATHS_ELEMENT",
         json.encode(MATHS_ELEMENT));
-    fs.writeString(path.join($dir, "fake.j"), $program);
+    fs.writeString(path.join($dir, "fakelib.j"), $module);
+    fs.writeString(path.join($dir, "fake.j"), strings.join(FAKE_PLUGIN, "\n") + "\n");
     fs.writeString(
         path.join($dir, "cantrip.toml"),
         "[preprocessor.fake]\n" + 'command = "jennifer"' + "\n" +
             'args = ["run", ' + json.encode(path.join($dir, "fake.j")) + ']' + "\n" +
             'colour = "red"' + "\n");
-    return writeDeck(
-        $dir,
-        "---\ntitle: Plugged\nauthor: Ada\nlang: en\n---\n# One\n\nDIAGRAM\n\n---\n\n## Two\n\nInline MATHS here.\n",
-        "talk.md");
+    return writeDeck($dir, PLUGGED, "talk.md");
+}
+
+# moduleDeck is `pluginDeck` with cantrip.toml naming the module instead.
+func moduleDeck(dir as string) {
+    def target as string init pluginDeck($dir);
+    fs.writeString(
+        path.join($dir, "cantrip.toml"),
+        "[preprocessor.fake]\n" + 'module = "./fakelib.j"' + "\n" + 'colour = "red"' + "\n");
+    return $target;
 }
 
 # scratchCount is how many preprocessor scratch directories exist.
@@ -1058,8 +1079,8 @@ func testAMissingPluginIsNamedBothWays() {
     defer fs.removeAll($dir);
     fs.writeString(path.join($dir, "cantrip.toml"), "[preprocessor.zzznothere]\n");
     def target as string init writeDeck($dir, sample(), "talk.md");
-    def resolved as list of plugin.Resolved init plan($dir);
-    testing.assertEqual($resolved[0].origin, plugin.NOWHERE);
+    def resolved as list of contract.Resolved init plan($dir);
+    testing.assertEqual($resolved[0].origin, contract.NOWHERE);
     testing.assertEqual(listPlugins($dir), OK);
     def message as string init "";
     try {
@@ -1077,14 +1098,15 @@ func testAProgramInTheDeckIsFoundByPath() {
     defer fs.removeAll($dir);
     fs.mkdirAll(path.join($dir, "tools"));
     fs.writeString(path.join($dir, "tools/draw"), "#!/bin/sh\n");
-    def spec as plugin.Plugin init plugin.Plugin{
+    def spec as contract.Plugin init contract.Plugin{
         name: "draw",
         command: "./tools/draw",
+        module: "",
         args: [],
         settings: '{}'
     };
-    def r as plugin.Resolved init resolve($spec, $dir);
-    testing.assertEqual($r.origin, plugin.IN_DECK);
+    def r as contract.Resolved init resolve($spec, $dir);
+    testing.assertEqual($r.origin, contract.IN_DECK);
     testing.assertEqual($r.path, path.join($dir, "tools/draw"));
     testing.assertTrue(onPath("sh") != "");
     testing.assertEqual(onPath("zzz-no-such-program"), "");
@@ -1125,7 +1147,7 @@ func testTheRequestDescribesTheDeck() {
     def dir as string init fs.realpath(fs.makeTempDir());
     defer fs.removeAll($dir);
     def target as string init pluginDeck($dir);
-    def book as plugin.Book init bookOf(readSources([$target]), $dir, $dir);
+    def book as contract.Book init bookOf(readSources([$target]), $dir, $dir);
     testing.assertEqual($book.title, "Plugged");
     testing.assertEqual($book.authors, ["Ada"]);
     testing.assertEqual($book.language, "en");
@@ -1289,4 +1311,383 @@ func testRenderHtmlInIsWhatHtmlWrites() {
     def page as string init renderHtmlIn($deck, parsed(["html", $target]), "", $dir);
     writeHtmlIn($deck, parsed(["html", $target]), path.join($dir, "w.html"), "", $dir);
     testing.assertEqual(fs.readString(path.join($dir, "w.html")), $page);
+}
+
+# --- module plugins -------------------------------------------------------
+
+/** A module plugin gives what the same plugin gives as a program. */
+func testAModulePluginMatchesTheProgram() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    def target as string init pluginDeck($dir);
+    def out as string init path.join($dir, "out");
+    testing.assertEqual(run(["cantrip", "html", $target, "-o", $out + "-program.html", "-q"]), OK);
+    moduleDeck($dir);
+    def plan as list of contract.Resolved init plan($dir);
+    testing.assertEqual($plan[0].mode, contract.MODULE);
+    testing.assertEqual($plan[0].path, path.join($dir, "fakelib.j"));
+    testing.assertEqual($plan[0].origin, contract.IN_DECK);
+    testing.assertEqual(run(["cantrip", "html", $target, "-o", $out + "-module.html", "-q"]), OK);
+    def module as string init fs.readString($out + "-module.html");
+    testing.assertEqual($module, fs.readString($out + "-program.html"));
+    testing.assertContains($module, 'src="data:image/svg+xml;base64,');
+    testing.assertFalse(strings.contains($module, "DIAGRAM"));
+}
+
+# A launcher that must not run: the module beside it is preferred.
+def const LAUNCHER as string init "#!/bin/sh\necho launcher ran >&2\nexit 9\n";
+
+# siblingDeck writes a deck whose tools/ holds grimoire-sib and, beside it,
+# sib.j with the given source.
+func siblingDeck(dir as string, module as string) {
+    fs.mkdirAll(path.join($dir, "tools"));
+    fs.writeString(path.join($dir, "tools/grimoire-sib"), LAUNCHER);
+    fs.chmod(path.join($dir, "tools/grimoire-sib"), 0o755);
+    fs.writeString(path.join($dir, "tools/sib.j"), $module);
+    return writeDeck($dir, "# Before\n", "talk.md");
+}
+
+def const SIBLING as string init 'export func reply(request as string) as string {' + "\n" +
+    '    return ' + "'" + '{"api":1,"chapters":[{"src":"talk.md","content":"# Sibling\\n"}]}' +
+    "'" + ';' + "\n" + '}' + "\n";
+
+/** A grimoire-NAME launcher with NAME.j exporting `reply` beside it runs in-process. */
+func testASiblingModuleIsPreferred() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    def target as string init siblingDeck($dir, SIBLING);
+    fs.writeString(
+        path.join($dir, "cantrip.toml"),
+        "[preprocessor.sib]\n" + 'command = "./tools/grimoire-sib"' + "\n");
+    def r as contract.Resolved init plan($dir)[0];
+    testing.assertEqual($r.mode, contract.MODULE);
+    testing.assertEqual($r.path, path.join($dir, "tools/sib.j"));
+    testing.assertEqual(dispatch("html", [$target], parsed(["html", $target, "-q"])), OK);
+    testing.assertContains(fs.readString(path.join($dir, "talk.html")), "Sibling");
+    testing.assertContains(replyOf($r, '{}'), "# Sibling");
+    # Found by name on PATH, as an installed plugin is.
+    def saved as string init os.getEnv("PATH");
+    defer os.setEnv("PATH", $saved);
+    os.setEnv("PATH", path.join($dir, "tools") + ":" + $saved);
+    fs.writeString(path.join($dir, "cantrip.toml"), "[preprocessor.sib]\n");
+    def found as contract.Resolved init plan($dir)[0];
+    testing.assertEqual($found.mode, contract.MODULE);
+    testing.assertEqual($found.origin, contract.ON_PATH);
+    testing.assertEqual(moduleBeside($found), $found);
+}
+
+/** A sibling without `reply`, or a launcher by another name, runs as a program. */
+func testWithoutReplyTheLauncherRuns() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    def target as string init siblingDeck(
+        $dir,
+        'export func other() as int {' + "\n" + '    return 1;' + "\n" + '}' + "\n");
+    fs.writeString(
+        path.join($dir, "cantrip.toml"),
+        "[preprocessor.sib]\n" + 'command = "./tools/grimoire-sib"' + "\n");
+    def r as contract.Resolved init plan($dir)[0];
+    testing.assertEqual($r.mode, contract.PROGRAM);
+    def message as string init "";
+    try {
+        dispatch("html", [$target], parsed(["html", $target]));
+    } catch (e) {
+        $message = $e.message;
+    }
+    testing.assertContains($message, "exited 9: launcher ran");
+    fs.writeString(
+        path.join($dir, "cantrip.toml"),
+        "[preprocessor.other]\n" + 'command = "./tools/grimoire-sib"' + "\n");
+    testing.assertEqual(plan($dir)[0].mode, contract.PROGRAM);
+}
+
+# modulePlugin writes `name.j` with the given source and a cantrip.toml naming
+# it, and returns what building the deck threw.
+func moduleFailure(dir as string, name as string, source as string) {
+    fs.writeString(path.join($dir, $name + ".j"), $source);
+    fs.writeString(
+        path.join($dir, "cantrip.toml"),
+        "[preprocessor." + $name + "]\n" + 'module = "./' + $name + '.j"' + "\n");
+    def target as string init writeDeck($dir, "# A\n", "talk.md");
+    try {
+        dispatch("info", [$target], parsed(["info", $target]));
+    } catch (e) {
+        return $e;
+    }
+    return Error{kind: "", message: "", file: "", line: 0, col: 0};
+}
+
+/** What a module plugin throws is a plugin error at its own file and line. */
+func testAModulePluginsErrorsNameIt() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    def e as Error init moduleFailure(
+        $dir,
+        "boom",
+        'export func reply(request as string) as string {' + "\n" +
+            '    throw Error{kind: "boom", message: "talk.md: bad input"};' + "\n" + '}' + "\n");
+    testing.assertEqual($e.kind, "plugin");
+    testing.assertContains($e.message, "preprocessor boom: ");
+    testing.assertContains($e.message, "talk.md: bad input");
+    testing.assertEqual($e.file, path.join($dir, "boom.j"));
+    testing.assertEqual($e.line, 2);
+    testing.assertContains($e.message, "(at " + path.join($dir, "boom.j") + ":2)");
+    # A module's own error struct carries its kind and message.
+    $e = moduleFailure(
+        $dir,
+        "shaped",
+        'def struct ShapedError { kind as string, message as string, code as int };' + "\n" +
+            'export func reply(request as string) as string {' + "\n" +
+            '    throw ShapedError{kind: "shaped", message: "status 7", code: 7};' + "\n" + '}' +
+            "\n");
+    testing.assertEqual($e.kind, "plugin");
+    testing.assertContains($e.message, "preprocessor shaped: ");
+    testing.assertContains($e.message, "status 7");
+    # A generic kind comes through as it was.
+    $e = moduleFailure(
+        $dir,
+        "capped",
+        'export func reply(request as string) as string {' + "\n" +
+            '    throw Error{kind: "limit", message: "too big"};' + "\n" + '}' + "\n");
+    testing.assertEqual($e.kind, "limit");
+    testing.assertEqual($e.message, "too big");
+    $e = moduleFailure(
+        $dir,
+        "silent",
+        'export func other() as int {' + "\n" + '    return 1;' + "\n" + '}' + "\n");
+    testing.assertContains($e.message, "exports no `reply(request as string) as string`");
+    $e = moduleFailure($dir, "broken", 'export func reply(request as string) as string {' + "\n");
+    testing.assertEqual($e.kind, "plugin");
+    testing.assertContains($e.message, "preprocessor broken: could not load ");
+    $e = moduleFailure(
+        $dir,
+        "wrong",
+        'export func reply(n as int) as int {' + "\n" + '    return $n;' + "\n" + '}' + "\n");
+    testing.assertEqual($e.kind, "plugin");
+    testing.assertContains($e.message, "preprocessor wrong: ");
+    fs.writeString(
+        path.join($dir, "cantrip.toml"),
+        "[preprocessor.gone]\n" + 'module = "./gone.j"' + "\n");
+    def message as string init "";
+    try {
+        dispatch("info", [path.join($dir, "talk.md")], parsed(["info", "x.md"]));
+    } catch (err) {
+        $message = $err.message;
+    }
+    testing.assertContains($message, "nothing named ./gone.j was found");
+}
+
+# tinyRun runs bin/cantrip under jennifer-tiny, or returns exit code -1 when
+# there is no jennifer-tiny or no launcher to run.
+func tinyRun(argv as list of string) {
+    def tiny as string init onPath("jennifer-tiny");
+    def launcher as string init path.join(os.cwd(), "bin/cantrip");
+    if ($tiny == "" or not fs.isFile($launcher)) {
+        return os.Result{exitCode: -1, stdout: "", stderr: ""};
+    }
+    def full as list of string init [$tiny, "run", $launcher];
+    for (def a in $argv) {
+        $full[] = $a;
+    }
+    return os.run($full);
+}
+
+/**
+ * On `jennifer-tiny`, which cannot start a process, a module plugin runs; one
+ * whose header asks for a capability that build lacks, and a program plugin,
+ * are refused with an error naming the plugin.
+ */
+func testJenniferTinyRunsModulePlugins() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    def target as string init writeDeck($dir, "# Before\n", "talk.md");
+    fs.writeString(path.join($dir, "sib.j"), SIBLING);
+    fs.writeString(
+        path.join($dir, "cantrip.toml"),
+        "[preprocessor.sib]\n" + 'module = "./sib.j"' + "\n");
+    def ok as os.Result init tinyRun(["html", $target, "-q"]);
+    if ($ok.exitCode == -1) {
+        return;
+    }
+    testing.assertEqual($ok.exitCode, OK);
+    testing.assertContains(fs.readString(path.join($dir, "talk.html")), "Sibling");
+    fs.writeString(path.join($dir, "needy.j"), "# pragma-jennifer-capability: exec\n" + SIBLING);
+    fs.writeString(
+        path.join($dir, "cantrip.toml"),
+        "[preprocessor.needy]\n" + 'module = "./needy.j"' + "\n");
+    def needy as os.Result init tinyRun(["html", $target]);
+    testing.assertEqual($needy.exitCode, FAILED);
+    testing.assertContains($needy.stderr, "preprocessor needy: could not load ");
+    testing.assertContains($needy.stderr, "exec");
+    fs.writeString(
+        path.join($dir, "cantrip.toml"),
+        "[preprocessor.prog]\n" + 'command = "./needy.j"' + "\n");
+    def prog as os.Result init tinyRun(["html", $target]);
+    testing.assertEqual($prog.exitCode, FAILED);
+    testing.assertContains($prog.stderr, "preprocessor prog: this interpreter cannot run programs");
+}
+
+/** --no-plugins builds the deck as written, cantrip.toml unread. */
+func testNoPluginsRunsNone() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    def target as string init pluginDeck($dir);
+    fs.writeString(path.join($dir, "cantrip.toml"), "this is not toml [\n");
+    def out as string init path.join($dir, "plain.html");
+    testing.assertEqual(run(["cantrip", "html", $target, "--no-plugins", "-o", $out, "-q"]), OK);
+    testing.assertContains(fs.readString($out), "DIAGRAM");
+    testing.assertEqual(run(["cantrip", "html", $target, "-o", $out, "-q"]), FAILED);
+    def pre as Preprocessed init sourcesFor(
+        [$target],
+        $dir,
+        parsed(["html", $target, "--no-plugins"]));
+    testing.assertEqual($pre.root, "");
+    testing.assertEqual($pre.sources[0].content, PLUGGED);
+}
+
+# --- input checks ---------------------------------------------------------
+
+/** The same file given twice, by any spelling, is refused. */
+func testAFileGivenTwiceIsRefused() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    def target as string init writeDeck($dir, sample(), "deck.md");
+    fs.symlink($target, path.join($dir, "link.md"));
+    for (def again in [$target, path.join($dir, ".", "deck.md"), path.join($dir, "link.md")]) {
+        def message as string init "";
+        try {
+            readSources([$target, $again]);
+        } catch (e) {
+            testing.assertEqual($e.kind, "cli");
+            $message = $e.message;
+        }
+        testing.assertContains($message, "is the same file as");
+    }
+    testing.assertEqual(run(["cantrip", "info", $target, $target]), FAILED);
+}
+
+/** A malformed deck file is reported with its path and line. */
+func testAMalformedFileIsPlacedInIt() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    def one as string init writeDeck($dir, "# A\n", "one.md");
+    def two as string init writeDeck($dir, "# B\n\n```js\nx\n\n---\n\n# C\n", "two.md");
+    def got as Error init Error{kind: "", message: "", file: "", line: 0, col: 0};
+    try {
+        readDeck([$one, $two]);
+    } catch (e) {
+        $got = $e;
+    }
+    testing.assertEqual($got.kind, "slides");
+    testing.assertEqual($got.file, "two.md");
+    testing.assertEqual($got.line, 3);
+    testing.assertTrue(strings.startsWith($got.message, "two.md:3: "));
+    def keep as Error init Error{kind: "limit", message: "m", file: "f", line: 0, col: 0};
+    testing.assertEqual(inFile($keep, "x.md"), $keep);
+    def note as Error init inFile(
+        Error{kind: "slides", message: "slide 2: open", file: "", line: 0, col: 0},
+        "x.md");
+    testing.assertEqual($note.message, "x.md: slide 2: open");
+}
+
+# oversized makes a file one byte over MAX_IMAGE_BYTES without writing it: a
+# sparse file, which takes no room on a nearly full /tmp.
+func oversized(file as string) {
+    def size as string init convert.toString(MAX_IMAGE_BYTES + 1);
+    def r as os.Result init os.run(["truncate", "-s", $size, $file]);
+    testing.assertEqual($r.exitCode, 0);
+    testing.assertEqual(fs.stat($file).size, MAX_IMAGE_BYTES + 1);
+}
+
+/** A picture over MAX_IMAGE_BYTES stops the build before it is read whole. */
+func testAnOversizedPictureIsRefused() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    oversized(path.join($dir, "big.png"));
+    fs.writeBytes(path.join($dir, "ok.png"), images.encode("png", images.create(4, 4)));
+    testing.assertTrue(len(readImage(path.join($dir, "ok.png"), "ok.png")) > 0);
+    def kinds as list of string init [];
+    def target as string init writeDeck($dir, "---\nfavicon: big.png\n---\n# A\n", "fav.md");
+    try {
+        faviconHref(readDeck([$target]), $dir);
+    } catch (e) {
+        $kinds[] = $e.kind;
+        testing.assertContains($e.message, "big.png");
+    }
+    $target = writeDeck($dir, "# A\n\n![big](big.png)\n", "pic.md");
+    try {
+        loadImages(readDeck([$target]), $dir, false);
+    } catch (e) {
+        $kinds[] = $e.kind;
+    }
+    testing.assertEqual(run(["cantrip", "pdf", $target, "-q"]), FAILED);
+    fs.mkdirAll(path.join($dir, "scratch/_generated/gen"));
+    oversized(path.join($dir, "scratch/_generated/gen/big.png"));
+    $target = writeDeck($dir, "# A\n\n![big](_generated/gen/big.png)\n", "gen.md");
+    try {
+        embeddedImages(readDeck([$target]), path.join($dir, "scratch"));
+    } catch (e) {
+        $kinds[] = $e.kind;
+    }
+    try {
+        loadImagesWith(readDeck([$target]), $dir, false, path.join($dir, "scratch"));
+    } catch (e) {
+        $kinds[] = $e.kind;
+    }
+    testing.assertEqual($kinds, ["limit", "limit", "limit", "limit"]);
+}
+
+/** `build` gives what `html` and `pdf` give, from one tokenisation. */
+func testBuildMatchesHtmlAndPdf() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    def target as string init writeDeck(
+        $dir,
+        "# Code\n\n```js\nlet x = 1; // one\n```\n\n---\n\n## More\n\n```python\nx = 'a'\n```\n",
+        "deck.md");
+    def both as string init path.join($dir, "both");
+    testing.assertEqual(run(["cantrip", "build", $target, "-o", $both, "-q"]), OK);
+    testing.assertEqual(run(["cantrip", "html", $target, "-o", $both + "2.html", "-q"]), OK);
+    testing.assertEqual(run(["cantrip", "pdf", $target, "-o", $both + "2.pdf", "-q"]), OK);
+    testing.assertEqual(fs.readString($both + ".html"), fs.readString($both + "2.html"));
+    testing.assertEqual(fs.readBytes($both + ".pdf"), fs.readBytes($both + "2.pdf"));
+}
+
+# --- serve checks ---------------------------------------------------------
+
+/** Only GET and HEAD, and on a loopback address only a loopback Host. */
+func testServeAdmitsOnlyLocalReads() {
+    testing.assertEqual(admitted("GET", "127.0.0.1:8080", DEFAULT_ADDR), 0);
+    testing.assertEqual(admitted("HEAD", "localhost:8080", DEFAULT_ADDR), 0);
+    testing.assertEqual(admitted("GET", "[::1]:8080", DEFAULT_ADDR), 0);
+    testing.assertEqual(admitted("POST", "127.0.0.1:8080", DEFAULT_ADDR), 405);
+    testing.assertEqual(admitted("DELETE", "127.0.0.1:8080", DEFAULT_ADDR), 405);
+    testing.assertEqual(admitted("GET", "attacker.example:8080", DEFAULT_ADDR), 403);
+    testing.assertEqual(admitted("GET", "", DEFAULT_ADDR), 403);
+    testing.assertEqual(admitted("GET", "attacker.example", "localhost:9000"), 403);
+    testing.assertEqual(admitted("GET", "talk.lan:8080", "0.0.0.0:8080"), 0);
+    testing.assertEqual(admitted("PUT", "talk.lan:8080", "0.0.0.0:8080"), 405);
+    testing.assertEqual(hostOf("[::1]:80"), "::1");
+    testing.assertEqual(hostOf(":8080"), "");
+    testing.assertEqual(hostOf("Example.ORG"), "example.org");
+    testing.assertTrue(isLoopback("127.8.0.1"));
+    testing.assertFalse(isLoopback("0.0.0.0"));
+}
+
+/** Beside the slideshow, only pictures, media and fonts are served. */
+func testServeHandsOutMediaOnly() {
+    for (def ok in ["/a.png", "/img/b.JPG", "/c.svg", "/v.webm", "/f.woff2"]) {
+        testing.assertTrue(servable($ok));
+    }
+    for (def no in [
+        "/cantrip.toml",
+        "/talk.md",
+        "/tools/grimoire-x",
+        "/x.j",
+        "/secret",
+        "/a.png.bak"
+    ]) {
+        testing.assertFalse(servable($no));
+    }
+    testing.assertTrue(lists.contains(SERVED_TYPES, ".png"));
 }

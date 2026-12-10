@@ -24,6 +24,8 @@ use os;
 use meta;
 use encoding;
 use httpd;
+use plugin;
+use maps;
 
 import "args.j" as args;
 import "pdf.j" as pdf;
@@ -32,7 +34,7 @@ import "./theme.j" as theme;
 import "./htmlout.j" as htmlout;
 import "./pdfout.j" as pdfout;
 import "./highlight.j" as highlight;
-import "./plugin.j" as plugin;
+import "./plugin.j" as contract;
 
 /** The application version, and the version `--version` reports. */
 export def const VERSION as string init "0.11.0";
@@ -72,11 +74,48 @@ export def const REMOTE as list of string init ["http://", "https://", "data:", 
  */
 export def const MAX_DECK_BYTES as int init 2097152;
 
+/**
+ * The largest picture read, in bytes (16 MiB): a deck's own picture for the
+ * PDF, its favicon, or a picture a preprocessor generated. A larger one is
+ * refused before it is read, rather than read whole and carried inside the
+ * slideshow as base64.
+ */
+export def const MAX_IMAGE_BYTES as int init 16777216;
+
 /** Where `serve` listens unless `--addr` says otherwise: this machine only. */
 export def const DEFAULT_ADDR as string init "127.0.0.1:8080";
 
 /** The path the page `serve` hands out polls for the build token. */
 export def const RELOAD_PATH as string init "/.cantrip-reload";
+
+/**
+ * What `serve` hands out beside the slideshow: files with these extensions in
+ * the deck's directory, the pictures, video, sound and fonts a slide links.
+ * Anything else there, `cantrip.toml`, a plugin, the Markdown, a key, is not
+ * served.
+ */
+export def const SERVED_TYPES as list of string init [
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".svg",
+    ".webp",
+    ".avif",
+    ".ico",
+    ".bmp",
+    ".mp4",
+    ".webm",
+    ".ogv",
+    ".ogg",
+    ".mp3",
+    ".wav",
+    ".m4a",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".otf"
+];
 
 /** How often that page asks, in milliseconds. */
 export def const POLL_MS as int init 700;
@@ -148,6 +187,11 @@ export func parser() as args.Parser {
     $p = args.boolFlag($p, "no-numbers", "", "omit slide numbers");
     $p = args.boolFlag($p, "credit", "", "name cantrip, with a link, on the first slide");
     $p = args.boolFlag($p, "raw-html", "", "pass raw HTML in the Markdown through unescaped");
+    $p = args.boolFlag(
+        $p,
+        "no-plugins",
+        "",
+        "run no preprocessor: cantrip.toml beside the deck is not read");
     $p = args.flag($p, "addr", "a", DEFAULT_ADDR, "serve: the address to listen on");
     $p = args.boolFlag($p, "verbose", "v", "report what was written");
     $p = args.boolFlag(
@@ -251,18 +295,20 @@ export func stem(p as string) as string {
  * Read the input files, each with its path relative to the deck's directory.
  *
  * Every file is checked before anything is parsed: it must exist, be a regular
- * file, and be no larger than `MAX_DECK_BYTES`.
+ * file, be no larger than `MAX_DECK_BYTES`, and be given once (compared as
+ * resolved paths, so `./talk.md` and a symlink to it count as the same file).
  * @param paths {list of string} the input files, in order
- * @return {list of plugin.Chapter} each file's relative path and text
- * @throws {Error} kind "cli" for a missing file or a directory, kind "limit"
- *     for a file over `MAX_DECK_BYTES`
+ * @return {list of contract.Chapter} each file's relative path and text
+ * @throws {Error} kind "cli" for a missing file, a directory or a file given
+ *     twice, kind "limit" for a file over `MAX_DECK_BYTES`
  */
-export func readSources(paths as list of string) as list of plugin.Chapter {
-    def out as list of plugin.Chapter;
+export func readSources(paths as list of string) as list of contract.Chapter {
+    def out as list of contract.Chapter;
     if (len($paths) == 0) {
         return $out;
     }
     def base as string init path.dir($paths[0]);
+    def seen as map of string to string init {};
     for (def p in $paths) {
         if (not fs.exists($p)) {
             throw Error{kind: "cli", message: "no such file: " + $p, file: $p, line: 0, col: 0};
@@ -270,11 +316,22 @@ export func readSources(paths as list of string) as list of plugin.Chapter {
         if (not fs.isFile($p)) {
             throw Error{kind: "cli", message: "not a file: " + $p, file: $p, line: 0, col: 0};
         }
+        def real as string init fs.realpath($p);
+        if (maps.has($seen, $real)) {
+            throw Error{
+                kind: "cli",
+                message: $p + " is the same file as " + $seen[$real] + "; give each file once",
+                file: $p,
+                line: 0,
+                col: 0
+            };
+        }
+        $seen[$real] = $p;
         def size as int init fs.stat($p).size;
         if ($size > MAX_DECK_BYTES) {
             throw tooLarge($p, $size);
         }
-        $out[] = plugin.Chapter{src: relativeTo($p, $base), content: fs.readString($p)};
+        $out[] = contract.Chapter{src: relativeTo($p, $base), content: fs.readString($p)};
     }
     return $out;
 }
@@ -314,11 +371,13 @@ export func relativeTo(p as string, base as string) as string {
 
 /**
  * Parse the deck's files, in order, into one deck.
- * @param sources {list of plugin.Chapter} the files' texts
+ * @param sources {list of contract.Chapter} the files' texts
  * @return {slides.Deck} the deck; the first file's front matter wins
- * @throws {Error} kind "limit" when the deck holds more than `MAX_SLIDES`
+ * @throws {Error} kind "limit" when the deck holds more than `MAX_SLIDES`;
+ *     kind "slides" for a malformed file (`slides.parse`), its path and line in
+ *     front of the message
  */
-export func deckFrom(sources as list of plugin.Chapter) as slides.Deck {
+export func deckFrom(sources as list of contract.Chapter) as slides.Deck {
     def out as slides.Deck init slides.Deck{
         title: "",
         author: "",
@@ -331,20 +390,8 @@ export func deckFrom(sources as list of plugin.Chapter) as slides.Deck {
     def first as bool init true;
     def total as int init 0;
     for (def c in $sources) {
-        # Counted before the parse, which costs a Markdown parse per slide: a
-        # file of a million one-line slides would otherwise take hours to refuse.
-        $total = $total + slides.slideCount($c.content);
-        if ($total > MAX_SLIDES) {
-            throw Error{
-                kind: "limit",
-                message: "the deck has more than " + convert.toString(MAX_SLIDES) +
-                    " slides, the most it may have",
-                file: $c.src,
-                line: 0,
-                col: 0
-            };
-        }
-        def one as slides.Deck init slides.parse($c.content);
+        def one as slides.Deck init parsedFile($c, $total);
+        $total = $total + len($one.slides);
         if ($first) {
             $out = $one;
             $first = false;
@@ -355,12 +402,62 @@ export func deckFrom(sources as list of plugin.Chapter) as slides.Deck {
     return $out;
 }
 
+# parsedFile parses one file of a deck whose earlier files hold `before`
+# slides, with a malformed file reported against its path.
+func parsedFile(c as contract.Chapter, before as int) {
+    try {
+        # Counted before the parse, which costs a Markdown parse per slide: a
+        # file of a million one-line slides would otherwise take hours to refuse.
+        def total as int init $before + slides.slideCount($c.content);
+        if ($total > MAX_SLIDES) {
+            throw Error{
+                kind: "limit",
+                message: "the deck has more than " + convert.toString(MAX_SLIDES) +
+                    " slides, the most it may have",
+                file: $c.src,
+                line: 0,
+                col: 0
+            };
+        }
+        return slides.parse($c.content);
+    } catch (e) {
+        throw inFile($e, $c.src);
+    }
+    return slides.outline("");
+}
+
+/**
+ * A malformed-deck error placed in its file: kind "slides" gets the file's
+ * path in front of its message and in `file`; any other kind is handed back
+ * unchanged.
+ * @param e {Error} an error from `slides`
+ * @param src {string} the file's path relative to the deck's directory
+ * @return {Error} the error to throw
+ */
+export func inFile(e as Error, src as string) as Error {
+    if ($e.kind != "slides") {
+        return $e;
+    }
+    def where as string init $src;
+    if ($e.line > 0) {
+        $where = $where + ":" + convert.toString($e.line);
+    }
+    return Error{
+        kind: "slides",
+        message: $where + ": " + $e.message,
+        file: $src,
+        line: $e.line,
+        col: $e.col
+    };
+}
+
 /**
  * Read and parse the input files into one deck, with no plugins run.
  * @param paths {list of string} the input files, in order
  * @return {slides.Deck} the deck; the first file's front matter wins
- * @throws {Error} kind "cli" for a missing file or a directory, kind "limit"
- *     for a file over `MAX_DECK_BYTES` or a deck over `MAX_SLIDES` slides
+ * @throws {Error} kind "cli" for a missing file, a directory or a file given
+ *     twice, kind "limit" for a file over `MAX_DECK_BYTES` or a deck over
+ *     `MAX_SLIDES` slides, kind "slides" for a malformed file
  */
 export func readDeck(paths as list of string) as slides.Deck {
     return deckFrom(readSources($paths));
@@ -368,28 +465,28 @@ export func readDeck(paths as list of string) as slides.Deck {
 
 /**
  * The deck's files after its preprocessors ran, and where their files are.
- * @field sources {list of plugin.Chapter} each file's text, rewritten
+ * @field sources {list of contract.Chapter} each file's text, rewritten
  * @field root {string} the scratch directory holding `_generated`, "" when no
  *     preprocessor ran; the caller removes it
  */
 export def struct Preprocessed {
-    sources as list of plugin.Chapter,
+    sources as list of contract.Chapter,
     root as string
 };
 
 /**
  * The preprocessors a deck names in `cantrip.toml` beside its first file.
  * @param baseDir {string} the directory the first input file came from
- * @return {list of plugin.Plugin} the configured plugins, none without a file
+ * @return {list of contract.Plugin} the configured plugins, none without a file
  * @throws {Error} kind "plugin" for a malformed file
  */
-export func pluginsFor(baseDir as string) as list of plugin.Plugin {
-    def file as string init path.join(dirOf($baseDir), plugin.CONFIG_FILE);
+export func pluginsFor(baseDir as string) as list of contract.Plugin {
+    def file as string init path.join(dirOf($baseDir), contract.CONFIG_FILE);
     if (not fs.isFile($file)) {
-        def none as list of plugin.Plugin;
+        def none as list of contract.Plugin;
         return $none;
     }
-    return plugin.parseConfig(fs.readString($file), $file);
+    return contract.parseConfig(fs.readString($file), $file);
 }
 
 # dirOf is a directory as a path can be joined to: "." for the empty string.
@@ -406,71 +503,148 @@ func dirOf(dir as string) {
  * @return {string} its path, or "" when there is none
  */
 export func onPath(command as string) as string {
+    return searchPath($command, true);
+}
+
+# searchPath is the first regular file of that name in a `PATH` directory,
+# with an execute bit when `program` says so, or "".
+func searchPath(name as string, program as bool) {
     def raw as string init os.getEnv("PATH");
     for (def dir in strings.split($raw, ":")) {
         if ($dir == "") {
             continue;
         }
-        def candidate as string init path.join($dir, $command);
-        if (fs.isFile($candidate) and fs.stat($candidate).mode & 0o111 != 0) {
+        def candidate as string init path.join($dir, $name);
+        if (fs.isFile($candidate) and (not $program or fs.stat($candidate).mode & 0o111 != 0)) {
             return $candidate;
         }
     }
     return "";
 }
 
+# located finds one command or module, the way `resolve` describes: a name with
+# a `/` is a path relative to the deck's directory, a bare one is looked for on
+# `PATH`. The result's path is "" when there is nothing there.
+func located(name as string, baseDir as string, program as bool, out as contract.Resolved) {
+    def r as contract.Resolved init $out;
+    if (strings.contains($name, "/")) {
+        def full as string init $name;
+        if (not path.isAbs($full)) {
+            $full = path.join(dirOf($baseDir), $full);
+        }
+        if (not fs.isFile($full)) {
+            return $r;
+        }
+        $r.path = fs.realpath($full);
+        $r.origin = contract.OUTSIDE;
+        if (within($r.path, fs.realpath(dirOf($baseDir)))) {
+            $r.origin = contract.IN_DECK;
+        }
+        return $r;
+    }
+    def found as string init searchPath($name, $program);
+    if ($found != "") {
+        $r.path = $found;
+        $r.origin = contract.ON_PATH;
+    }
+    return $r;
+}
+
 /**
- * Work out the program one configured plugin would run.
+ * Work out the program or module one configured plugin would run.
  *
  * A command with a `/` in it is a path, relative to the deck's directory, and
  * is used as written; a bare name is looked for on `PATH`. A table that sets
- * no `command` tries `cantrip-NAME`, then `grimoire-NAME` (`plugin.candidates`).
- * @param spec {plugin.Plugin} the configured plugin
+ * no `command` tries `cantrip-NAME`, then `grimoire-NAME` (`contract.candidates`).
+ * A table's `module` is found the same way, without the execute bit.
+ *
+ * A program named `cantrip-NAME` or `grimoire-NAME` whose resolved directory
+ * also holds `NAME.j`, a module exporting `reply`, runs as that module instead
+ * (`moduleBeside`).
+ * @param spec {contract.Plugin} the configured plugin
  * @param baseDir {string} the deck's directory
- * @return {plugin.Resolved} the program, and where it came from
+ * @return {contract.Resolved} the program or module, and where it came from
+ * @throws {Error} kind "plugin" when a launcher's module does not load on an
+ *     interpreter that cannot run the launcher instead
  */
-export func resolve(spec as plugin.Plugin, baseDir as string) as plugin.Resolved {
-    def out as plugin.Resolved init plugin.Resolved{
+export func resolve(spec as contract.Plugin, baseDir as string) as contract.Resolved {
+    def out as contract.Resolved init contract.Resolved{
         name: $spec.name,
         command: $spec.command,
         args: $spec.args,
         path: "",
-        origin: plugin.NOWHERE
+        origin: contract.NOWHERE,
+        mode: contract.PROGRAM
     };
-    for (def command in plugin.candidates($spec)) {
-        if (strings.contains($command, "/")) {
-            def full as string init $command;
-            if (not path.isAbs($full)) {
-                $full = path.join(dirOf($baseDir), $full);
-            }
-            if (not fs.isFile($full)) {
-                continue;
-            }
-            $out.path = fs.realpath($full);
-            $out.origin = plugin.OUTSIDE;
-            if (within($out.path, fs.realpath(dirOf($baseDir)))) {
-                $out.origin = plugin.IN_DECK;
-            }
-            return $out;
-        }
-        def found as string init onPath($command);
-        if ($found != "") {
-            $out.path = $found;
-            $out.origin = plugin.ON_PATH;
-            return $out;
+    if ($spec.module != "") {
+        $out.command = $spec.module;
+        $out.mode = contract.MODULE;
+        return located($spec.module, $baseDir, false, $out);
+    }
+    for (def command in contract.candidates($spec)) {
+        def found as contract.Resolved init located($command, $baseDir, true, $out);
+        if ($found.path != "") {
+            return moduleBeside($found);
         }
     }
     return $out;
 }
 
 /**
+ * The module a launcher stands for, when there is one: a program named
+ * `cantrip-NAME` or `grimoire-NAME` whose resolved directory holds `NAME.j`
+ * exporting `reply` is loaded in-process rather than run. Anything else is
+ * handed back as it is.
+ *
+ * Telling whether the module exports `reply` loads it, which runs its constant
+ * initialisers. A module that does not load leaves the launcher to run, except
+ * where this interpreter cannot run programs: there the load error is the one
+ * worth reporting.
+ * @param found {contract.Resolved} a program that was found
+ * @return {contract.Resolved} the module, or `found` unchanged
+ * @throws {Error} kind "plugin" when the module does not load and this
+ *     interpreter cannot run programs; a generic kind from the load unchanged
+ */
+export func moduleBeside(found as contract.Resolved) as contract.Resolved {
+    def base as string init path.base($found.path);
+    if ($base != "cantrip-" + $found.name and $base != "grimoire-" + $found.name) {
+        return $found;
+    }
+    def sibling as string init path.join(path.dir(fs.realpath($found.path)), $found.name + ".j");
+    if (not fs.isFile($sibling)) {
+        return $found;
+    }
+    def m as plugin.Module;
+    try {
+        $m = plugin.load(fs.realpath($sibling));
+    } catch (e) {
+        if (contract.generic($e.kind)) {
+            throw $e;
+        }
+        if (meta.hasCapability("exec")) {
+            return $found;
+        }
+        throw pluginError(
+            $found.name,
+            "cannot load " + $sibling + " on this interpreter: " + $e.message);
+    }
+    if (not plugin.has($m, contract.REPLY)) {
+        return $found;
+    }
+    def out as contract.Resolved init $found;
+    $out.path = fs.realpath($sibling);
+    $out.mode = contract.MODULE;
+    return $out;
+}
+
+/**
  * Every plugin a deck would run, in order.
  * @param baseDir {string} the deck's directory
- * @return {list of plugin.Resolved} one entry per configured plugin
+ * @return {list of contract.Resolved} one entry per configured plugin
  * @throws {Error} kind "plugin" for a malformed `cantrip.toml`
  */
-export func plan(baseDir as string) as list of plugin.Resolved {
-    def out as list of plugin.Resolved;
+export func plan(baseDir as string) as list of contract.Resolved {
+    def out as list of contract.Resolved;
     for (def spec in pluginsFor($baseDir)) {
         $out[] = resolve($spec, $baseDir);
     }
@@ -485,14 +659,14 @@ export func plan(baseDir as string) as list of plugin.Resolved {
  * @throws {Error} kind "plugin" for a malformed `cantrip.toml`
  */
 export func listPlugins(baseDir as string) as int {
-    def resolved as list of plugin.Resolved init plan($baseDir);
+    def resolved as list of contract.Resolved init plan($baseDir);
     if (len($resolved) == 0) {
         io.printf(
             "no plugins: there is no %s beside the deck, or it names none\n",
-            plugin.CONFIG_FILE);
+            contract.CONFIG_FILE);
         return OK;
     }
-    for (def line in plugin.listing($resolved)) {
+    for (def line in contract.listing($resolved)) {
         io.printf("%s\n", printable($line));
     }
     return OK;
@@ -517,21 +691,21 @@ func absolute(dir as string) {
 /**
  * What the request says about the deck: its title, author and language from
  * the front matter, its directory, and where the outputs go.
- * @param sources {list of plugin.Chapter} the files as read
+ * @param sources {list of contract.Chapter} the files as read
  * @param baseDir {string} the deck's directory
  * @param outDir {string} the directory the outputs are written to
- * @return {plugin.Book} the deck as a book
+ * @return {contract.Book} the deck as a book
  */
 export func bookOf(
-    sources as list of plugin.Chapter,
+    sources as list of contract.Chapter,
     baseDir as string,
-    outDir as string) as plugin.Book {
-    def deck as slides.Deck init deckFrom($sources);
+    outDir as string) as contract.Book {
+    def deck as slides.Deck init outlineOf($sources);
     def authors as list of string;
     if ($deck.author != "") {
         $authors[] = $deck.author;
     }
-    return plugin.Book{
+    return contract.Book{
         title: $deck.title,
         authors: $authors,
         language: slides.metaOr($deck.meta, "lang", ""),
@@ -540,15 +714,56 @@ export func bookOf(
     };
 }
 
-# runOne feeds one request to one plugin and returns its reply.
-func runOne(found as plugin.Resolved, body as string, verbose as bool) {
+# outlineOf is what a request says about the deck, without parsing every slide:
+# the first file's front matter, and a title from the first file that has one,
+# in its front matter or its first slide's heading (as `deckFrom` finds it).
+func outlineOf(sources as list of contract.Chapter) {
+    def out as slides.Deck init slides.outline("");
+    for (def k in 0..len($sources)) {
+        def one as slides.Deck init outlineIn($sources[$k]);
+        if ($k == 0) {
+            $out = $one;
+        } else {
+            $out.title = $one.title;
+        }
+        if ($out.title != "") {
+            return $out;
+        }
+    }
+    return $out;
+}
+
+# outlineIn is one file's outline, a malformed file reported against its path.
+func outlineIn(c as contract.Chapter) {
+    try {
+        return slides.outline($c.content);
+    } catch (e) {
+        throw inFile($e, $c.src);
+    }
+    return slides.outline("");
+}
+
+# runOne feeds one request to one plugin, a program or a module, and returns
+# its reply; both modes' replies go through the same `contract.merge`.
+func runOne(found as contract.Resolved, body as string, verbose as bool) {
     if ($found.path == "") {
         throw pluginError(
             $found.name,
-            "nothing named " + plugin.wanted($found) + " was found (see `cantrip plugins`)");
+            "nothing named " + contract.wanted($found) + " was found (see `cantrip plugins`)");
     }
     if ($verbose) {
-        io.printf("  plugin  preprocessor %s  ->  %s\n", $found.name, printable($found.path));
+        def how as string init "";
+        if ($found.mode == contract.MODULE) {
+            $how = "  (module)";
+        }
+        io.printf(
+            "  plugin  preprocessor %s  ->  %s%s\n",
+            $found.name,
+            printable($found.path),
+            $how);
+    }
+    if ($found.mode == contract.MODULE) {
+        return replyOf($found, $body);
     }
     def argv as list of string init [$found.path];
     for (def arg in $found.args) {
@@ -558,6 +773,9 @@ func runOne(found as plugin.Resolved, body as string, verbose as bool) {
     try {
         $result = os.run($argv, $body);
     } catch (e) {
+        if (contract.generic($e.kind)) {
+            throw $e;
+        }
         throw pluginError($found.name, "could not run " + $found.path + " (" + $e.message + ")");
     }
     if ($result.exitCode != 0) {
@@ -569,6 +787,83 @@ func runOne(found as plugin.Resolved, body as string, verbose as bool) {
 }
 
 /**
+ * Call a module plugin in-process: load it, bind its `reply`, and hand it the
+ * request.
+ *
+ * The module is an ordinary Jennifer module, loaded once per run and cached
+ * (`plugin.load`); its `reply` takes the request a program reads on stdin and
+ * returns what a program would write on stdout. It runs inside Cantrip, with
+ * Cantrip's permissions, and needs no `exec`, so it also runs on
+ * `jennifer-tiny` unless its own `# pragma-jennifer-capability` asks for
+ * something that build lacks.
+ * @param found {contract.Resolved} a plugin in mode `contract.MODULE`
+ * @param body {string} the request
+ * @return {string} the reply
+ * @throws {Error} kind "plugin" when the module does not load, exports no
+ *     `reply`, or `reply` fails; the error keeps the position it was thrown at,
+ *     and names it in the message. A generic kind (`contract.GENERIC_KINDS`)
+ *     comes through unchanged.
+ */
+export func replyOf(found as contract.Resolved, body as string) as string {
+    def what as string init "could not load " + $found.path;
+    try {
+        def m as plugin.Module init plugin.load($found.path);
+        if (plugin.has($m, contract.REPLY)) {
+            $what = "";
+            def reply as func(string) as string init plugin.function($m, contract.REPLY);
+            return $reply($body);
+        }
+    } catch (e) {
+        # A module's own error struct is not an Error; it carries `kind` and
+        # `message` by convention, and the position stays the module's file.
+        def err as Error init Error{
+            kind: "plugin",
+            message: "threw a value that is not an error",
+            file: $found.path,
+            line: 0,
+            col: 0
+        };
+        try {
+            $err = $e;
+        } catch (notError) {
+            try {
+                $err.kind = $e.kind;
+                $err.message = $e.message;
+            } catch (shapeless) {
+                $err.kind = "plugin";
+            }
+        }
+        if (contract.generic($err.kind)) {
+            throw $e;
+        }
+        throw moduleFault($found.name, $what, $err);
+    }
+    throw pluginError(
+        $found.name,
+        $found.path + " exports no `" + contract.REPLY + "(request as string) as string`");
+}
+
+# moduleFault is what a module plugin threw, as kind "plugin" named for the
+# plugin (and `what` it was doing, when that is not the call), keeping the
+# file, line and column it was thrown at and naming them.
+func moduleFault(name as string, what as string, err as Error) {
+    def text as string init $err.message;
+    if ($what != "") {
+        $text = $what + ": " + $text;
+    }
+    if ($err.file != "" and $err.line > 0) {
+        $text = $text + " (at " + $err.file + ":" + convert.toString($err.line) + ")";
+    }
+    return Error{
+        kind: "plugin",
+        message: "preprocessor " + $name + ": " + $text,
+        file: $err.file,
+        line: $err.line,
+        col: $err.col
+    };
+}
+
+/**
  * Run the deck's preprocessors over its files, in the order `cantrip.toml`
  * lists them, each over what the last produced.
  *
@@ -576,53 +871,64 @@ func runOne(found as plugin.Resolved, body as string, verbose as bool) {
  * directory, and what it writes there is what a slide links as
  * `_generated/NAME/...`. The caller removes `root` when the build is done; a
  * failed run removes it here.
- * @param sources {list of plugin.Chapter} the files as read
+ * @param sources {list of contract.Chapter} the files as read
  * @param baseDir {string} the deck's directory
  * @param outDir {string} the directory the outputs are written to
  * @param verbose {bool} say what runs, by its path
  * @return {Preprocessed} the rewritten files and the scratch directory
  * @throws {Error} kind "plugin" when a plugin is missing, fails, or replies
- *     with something api 1 does not allow, when this interpreter cannot run
- *     programs, or when the deck's directory has a `_generated` of its own;
- *     kind "limit" when a rewritten file is over `MAX_DECK_BYTES`
+ *     with something api 1 does not allow, when a program plugin meets an
+ *     interpreter that cannot run programs, or when the deck's directory has a
+ *     `_generated` of its own; kind "limit" when a rewritten file is over
+ *     `MAX_DECK_BYTES`; kind "slides" for a first file whose front matter or
+ *     fences are malformed
  */
 export func preprocess(
-    sources as list of plugin.Chapter,
+    sources as list of contract.Chapter,
     baseDir as string,
     outDir as string,
     verbose as bool) as Preprocessed {
-    def specs as list of plugin.Plugin init pluginsFor($baseDir);
+    def specs as list of contract.Plugin init pluginsFor($baseDir);
     if (len($specs) == 0) {
         return Preprocessed{sources: $sources, root: ""};
     }
-    if (not meta.hasCapability("exec")) {
-        throw pluginError(
-            $specs[0].name,
-            "this interpreter cannot run programs; preprocessors need the default `jennifer`");
+    def resolved as list of contract.Resolved init [];
+    for (def spec in $specs) {
+        def r as contract.Resolved init resolve($spec, $baseDir);
+        # Only a program needs `exec`: a module plugin runs in-process, so it
+        # also runs on `jennifer-tiny`.
+        if ($r.mode == contract.PROGRAM and not meta.hasCapability("exec")) {
+            throw pluginError(
+                $r.name,
+                "this interpreter cannot run programs; a program plugin needs the default " +
+                    "`jennifer`, a module plugin (`module = \"...\"`) runs on either");
+        }
+        $resolved[] = $r;
     }
-    def taken as string init path.join(dirOf($baseDir), plugin.GENERATED);
+    def taken as string init path.join(dirOf($baseDir), contract.GENERATED);
     if (fs.exists($taken)) {
         throw pluginError(
             $specs[0].name,
-            $taken + " exists, but `" + plugin.GENERATED +
+            $taken + " exists, but `" + contract.GENERATED +
                 "` is reserved for the files preprocessors generate; rename it");
     }
-    for (def warning in plugin.concerns(plan($baseDir))) {
+    for (def warning in contract.concerns($resolved)) {
         io.eprintf("%s: warning: %s\n", PROGRAM, printable($warning));
     }
-    def book as plugin.Book init bookOf($sources, $baseDir, $outDir);
+    def book as contract.Book init bookOf($sources, $baseDir, $outDir);
     def root as string init fs.realpath(fs.makeTempDir(os.tempDir(), "cantrip-plugins-"));
     errdefer fs.removeAll($root);
-    def generated as string init path.join($root, plugin.GENERATED);
-    def out as list of plugin.Chapter init $sources;
-    for (def spec in $specs) {
+    def generated as string init path.join($root, contract.GENERATED);
+    def out as list of contract.Chapter init $sources;
+    for (def k in 0..len($specs)) {
+        def spec as contract.Plugin init $specs[$k];
         def files as string init path.join($generated, $spec.name);
         fs.mkdirAll($files);
         def reply as string init runOne(
-            resolve($spec, $baseDir),
-            plugin.request($book, $spec, $out, $files, $generated),
+            $resolved[$k],
+            contract.request($book, $spec, $out, $files, $generated),
             $verbose);
-        $out = plugin.merge($spec, $out, $reply);
+        $out = contract.merge($spec, $out, $reply);
     }
     for (def c in $out) {
         def size as int init len(encoding.encode("utf-8", $c.content));
@@ -631,6 +937,35 @@ export func preprocess(
         }
     }
     return Preprocessed{sources: $out, root: $root};
+}
+
+/**
+ * The deck's files as the outputs are built from them: run through its
+ * preprocessors, or, with `--no-plugins`, as read, `cantrip.toml` unread. A
+ * deck that has one is then built without what its plugins add, and a warning
+ * says so.
+ * @param files {list of string} the input files
+ * @param outDir {string} the directory the outputs are written to
+ * @param r {args.Result} the parsed command line, for `--no-plugins` and `--verbose`
+ * @return {Preprocessed} the files, and the scratch directory ("" when none)
+ * @throws {Error} as `readSources` and `preprocess` do
+ */
+export func sourcesFor(
+    files as list of string,
+    outDir as string,
+    r as args.Result) as Preprocessed {
+    def baseDir as string init path.dir($files[0]);
+    def read as list of contract.Chapter init readSources($files);
+    if (not args.asBool($r, "no-plugins")) {
+        return preprocess($read, $baseDir, $outDir, args.asBool($r, "verbose"));
+    }
+    if (fs.exists(path.join(dirOf($baseDir), contract.CONFIG_FILE))) {
+        io.eprintf(
+            "%s: warning: --no-plugins: %s is not read, and no preprocessor runs\n",
+            PROGRAM,
+            printable(path.join(dirOf($baseDir), contract.CONFIG_FILE)));
+    }
+    return Preprocessed{sources: $read, root: ""};
 }
 
 /**
@@ -644,11 +979,35 @@ export func discard(root as string) as null {
 }
 
 /**
+ * Read a picture, refusing one over `MAX_IMAGE_BYTES` before reading it.
+ * @param file {string} the file to read
+ * @param shown {string} how a message names it: the target the deck writes
+ * @return {bytes} the file's bytes
+ * @throws {Error} kind "limit" for a file over `MAX_IMAGE_BYTES`
+ */
+export func readImage(file as string, shown as string) as bytes {
+    def size as int init fs.stat($file).size;
+    if ($size > MAX_IMAGE_BYTES) {
+        throw Error{
+            kind: "limit",
+            message: "picture " + $shown + " is " + convert.toString($size) +
+                " bytes; a picture may be at most " + convert.toString(MAX_IMAGE_BYTES) +
+                " (16 MiB)",
+            file: $shown,
+            line: 0,
+            col: 0
+        };
+    }
+    return fs.readBytes($file);
+}
+
+/**
  * The pictures the preprocessors generated that the slides link, as `data:`
  * URLs keyed by the target the Markdown writes, for the slideshow to carry.
  * @param deck {slides.Deck} the deck
  * @param root {string} the scratch directory, "" when no preprocessor ran
  * @return {map of string to string} image target to `data:` URL
+ * @throws {Error} kind "limit" for a picture over `MAX_IMAGE_BYTES`
  */
 export func embeddedImages(deck as slides.Deck, root as string) as map of string to string {
     def out as map of string to string init {};
@@ -656,15 +1015,15 @@ export func embeddedImages(deck as slides.Deck, root as string) as map of string
         return $out;
     }
     for (def url in pdfout.imageUrls($deck)) {
-        def rel as string init plugin.generatedPath($url);
-        def kind as string init plugin.mediaType($rel);
+        def rel as string init contract.generatedPath($url);
+        def kind as string init contract.mediaType($rel);
         if ($rel == "" or $kind == "") {
             continue;
         }
-        def file as string init path.join($root, path.join(plugin.GENERATED, $rel));
+        def file as string init path.join($root, path.join(contract.GENERATED, $rel));
         if (fs.isFile($file)) {
             $out[$url] = "data:" + $kind + ";base64," +
-                encoding.toText("base64", fs.readBytes($file));
+                encoding.toText("base64", readImage($file, $url));
         }
     }
     return $out;
@@ -688,11 +1047,12 @@ export def struct Located {
  * stays inside that directory (see `locate`). A remote URL, a refused path, or
  * a file that will not load is skipped rather than fatal: the PDF renderer
  * falls back to the image's alt text, and losing a picture should not lose the
- * deck.
+ * deck. A picture over `MAX_IMAGE_BYTES` is an error, not a skip.
  * @param deck {slides.Deck} the deck to scan
  * @param baseDir {string} the directory the first input file came from
  * @param verbose {bool} report each picture that was skipped, and why
  * @return {map of string to pdf.Image} pictures keyed by their source URL
+ * @throws {Error} kind "limit" for a picture over `MAX_IMAGE_BYTES`
  */
 export func loadImages(
     deck as slides.Deck,
@@ -706,13 +1066,14 @@ export func loadImages(
  *
  * A target under `_generated/` is read from the scratch directory rather than
  * beside the deck. An SVG, generated or the deck's own, is drawn from the PNG
- * beside it, because the PDF draws no SVG (`plugin.printable`); without one,
+ * beside it, because the PDF draws no SVG (`contract.printable`); without one,
  * the PDF shows the alt text.
  * @param deck {slides.Deck} the deck to scan
  * @param baseDir {string} the directory the first input file came from
  * @param verbose {bool} report each picture that was skipped, and why
  * @param root {string} the scratch directory, "" when no preprocessor ran
  * @return {map of string to pdf.Image} pictures keyed by their source URL
+ * @throws {Error} kind "limit" for a picture over `MAX_IMAGE_BYTES`
  */
 export func loadImagesWith(
     deck as slides.Deck,
@@ -722,18 +1083,19 @@ export func loadImagesWith(
     def out as map of string to pdf.Image init {};
     def n as int init 0;
     for (def url in pdfout.imageUrls($deck)) {
-        def rel as string init plugin.generatedPath($url);
+        def rel as string init contract.generatedPath($url);
         if ($root != "" and $rel != "") {
             def file as string init path.join(
                 $root,
-                path.join(plugin.GENERATED, plugin.printable($rel)));
+                path.join(contract.GENERATED, contract.printable($rel)));
             if (not fs.isFile($file)) {
                 note($verbose, "  generated image missing, using alt text: " + printable($url));
                 continue;
             }
             $n = $n + 1;
+            def data as bytes init readImage($file, $url);
             try {
-                $out[$url] = pdf.loadImage("img" + convert.toString($n), fs.readBytes($file));
+                $out[$url] = pdf.loadImage("img" + convert.toString($n), $data);
             } catch (e) {
                 note(
                     $verbose,
@@ -748,16 +1110,17 @@ export func loadImagesWith(
             continue;
         }
         # The PDF draws no SVG, so an SVG is drawn from the PNG beside it.
-        def where as Located init locate(plugin.printable($url), $baseDir);
+        def where as Located init locate(contract.printable($url), $baseDir);
         if ($where.path == "") {
             if ($verbose) {
                 io.eprintf("  image %s, using alt text: %s\n", $where.reason, printable($url));
             }
             continue;
         }
+        $n = $n + 1;
+        def data as bytes init readImage($where.path, $url);
         try {
-            $n = $n + 1;
-            $out[$url] = pdf.loadImage("img" + convert.toString($n), fs.readBytes($where.path));
+            $out[$url] = pdf.loadImage("img" + convert.toString($n), $data);
         } catch (e) {
             if ($verbose) {
                 io.eprintf("  could not load %s: %s\n", printable($url), printable($e.message));
@@ -979,7 +1342,11 @@ export func requireSlides(deck as slides.Deck) as null {
  * @param r {args.Result} the parsed command line
  * @param target {string} where to write
  * @return {Written} the byte count; an HTML file has no pages
- * @throws {Error} kind "theme" when a name is unknown
+ * @throws {Error} kind "theme" for an unknown theme, ratio, transition or
+ *     mode, kind "start" for a bad start setting (`notes:`, `slide:`, ...),
+ *     kind "highlight" when the deck's `highlight:` is not true or false, kind
+ *     "cli" when the deck's `favicon:` cannot be used, kind "limit" for a
+ *     picture over `MAX_IMAGE_BYTES`
  */
 export func writeHtml(deck as slides.Deck, r as args.Result, target as string) as Written {
     return writeHtmlWith($deck, $r, $target, "");
@@ -992,7 +1359,11 @@ export func writeHtml(deck as slides.Deck, r as args.Result, target as string) a
  * @param target {string} where to write
  * @param root {string} the scratch directory, "" when no preprocessor ran
  * @return {Written} the byte count; an HTML file has no pages
- * @throws {Error} kind "theme" when a name is unknown
+ * @throws {Error} kind "theme" for an unknown theme, ratio, transition or
+ *     mode, kind "start" for a bad start setting (`notes:`, `slide:`, ...),
+ *     kind "highlight" when the deck's `highlight:` is not true or false, kind
+ *     "cli" when the deck's `favicon:` cannot be used, kind "limit" for a
+ *     picture over `MAX_IMAGE_BYTES`
  */
 export func writeHtmlWith(
     deck as slides.Deck,
@@ -1010,8 +1381,11 @@ export func writeHtmlWith(
  * @param root {string} the scratch directory, "" when no preprocessor ran
  * @param baseDir {string} the directory the first input file came from
  * @return {Written} the byte count; an HTML file has no pages
- * @throws {Error} kind "theme" when a name is unknown, kind "cli" when the
- *     deck's `favicon:` cannot be used
+ * @throws {Error} kind "theme" for an unknown theme, ratio, transition or
+ *     mode, kind "start" for a bad start setting (`notes:`, `slide:`, ...),
+ *     kind "highlight" when the deck's `highlight:` is not true or false, kind
+ *     "cli" when the deck's `favicon:` cannot be used, kind "limit" for a
+ *     picture over `MAX_IMAGE_BYTES`
  */
 export func writeHtmlIn(
     deck as slides.Deck,
@@ -1032,18 +1406,27 @@ export func writeHtmlIn(
  * @param root {string} the scratch directory, "" when no preprocessor ran
  * @param baseDir {string} the directory the first input file came from
  * @return {string} the whole HTML document
- * @throws {Error} kind "theme" when a name is unknown, kind "cli" when the
- *     deck's `favicon:` cannot be used
+ * @throws {Error} kind "theme" for an unknown theme, ratio, transition or
+ *     mode, kind "start" for a bad start setting (`notes:`, `slide:`, ...),
+ *     kind "highlight" when the deck's `highlight:` is not true or false, kind
+ *     "cli" when the deck's `favicon:` cannot be used, kind "limit" for a
+ *     picture over `MAX_IMAGE_BYTES`
  */
 export func renderHtmlIn(
     deck as slides.Deck,
     r as args.Result,
     root as string,
     baseDir as string) as string {
+    return htmlout.render($deck, htmlOptionsIn($deck, $r, $root, $baseDir));
+}
+
+# htmlOptionsIn is the slideshow's options for a deck in `baseDir`: the command
+# line's, with the generated pictures and the favicon carried inside the page.
+func htmlOptionsIn(deck as slides.Deck, r as args.Result, root as string, baseDir as string) {
     def opts as htmlout.Options init htmlOptions($r);
     $opts.embedded = embeddedImages($deck, $root);
     $opts.favicon = faviconHref($deck, $baseDir);
-    return htmlout.render($deck, $opts);
+    return $opts;
 }
 
 /**
@@ -1060,7 +1443,8 @@ export func renderHtmlIn(
  * @param baseDir {string} the directory the first input file came from
  * @return {string} the `href`, "" when the deck sets no favicon
  * @throws {Error} kind "cli" for a missing or refused file, or a type that is
- *     not .png, .svg, .ico, .gif or .jpg
+ *     not .png, .svg, .ico, .gif or .jpg; kind "limit" for a file over
+ *     `MAX_IMAGE_BYTES`
  */
 export func faviconHref(deck as slides.Deck, baseDir as string) as string {
     def value as string init strings.trim(slides.metaOr($deck.meta, "favicon", ""));
@@ -1071,7 +1455,7 @@ export func faviconHref(deck as slides.Deck, baseDir as string) as string {
     if (strings.startsWith($lower, "https://") or strings.startsWith($lower, "http://")) {
         return $value;
     }
-    def kind as string init plugin.mediaType($value);
+    def kind as string init contract.mediaType($value);
     if (strings.endsWith($lower, ".ico")) {
         $kind = "image/x-icon";
     }
@@ -1095,7 +1479,7 @@ export func faviconHref(deck as slides.Deck, baseDir as string) as string {
             col: 0
         };
     }
-    return "data:" + $kind + ";base64," + encoding.toText("base64", fs.readBytes($where.path));
+    return "data:" + $kind + ";base64," + encoding.toText("base64", readImage($where.path, $value));
 }
 
 /**
@@ -1108,7 +1492,10 @@ export func faviconHref(deck as slides.Deck, baseDir as string) as string {
  * @param target {string} where to write
  * @param baseDir {string} the directory the first input file came from
  * @return {Written} the byte count and the page count
- * @throws {Error} kind "theme" when a name is unknown
+ * @throws {Error} kind "theme" for an unknown theme, ratio or mode, kind
+ *     "highlight" when the deck's `highlight:` is not true or false, kind
+ *     "limit" for a picture over `MAX_IMAGE_BYTES` or a deck over the Markdown
+ *     parser's budget
  */
 export func writePdf(
     deck as slides.Deck,
@@ -1126,7 +1513,10 @@ export func writePdf(
  * @param baseDir {string} the directory the first input file came from
  * @param root {string} the scratch directory, "" when no preprocessor ran
  * @return {Written} the byte count and the page count
- * @throws {Error} kind "theme" when a name is unknown
+ * @throws {Error} kind "theme" for an unknown theme, ratio or mode, kind
+ *     "highlight" when the deck's `highlight:` is not true or false, kind
+ *     "limit" for a picture over `MAX_IMAGE_BYTES` or a deck over the Markdown
+ *     parser's budget
  */
 export func writePdfWith(
     deck as slides.Deck,
@@ -1134,12 +1524,24 @@ export func writePdfWith(
     target as string,
     baseDir as string,
     root as string) as Written {
-    def opts as pdfout.Options init pdfOptions($r);
-    $opts.images = loadImagesWith($deck, $baseDir, args.asBool($r, "verbose"), $root);
-    def laid as pdfout.Laid init pdfout.laidOut($deck, $opts);
+    def laid as pdfout.Laid init layPdf($deck, $r, $baseDir, $root, {});
     def out as bytes init pdf.render($laid.doc);
     fs.writeBytes($target, $out);
     return Written{bytes: len($out), pages: pdf.getTotalPages($laid.doc), lost: $laid.lost};
+}
+
+# layPdf lays the deck out as the PDF, pictures loaded, ready to render;
+# `classes` are how the slideshow already split the code (`htmlout.Rendered`).
+func layPdf(
+    deck as slides.Deck,
+    r as args.Result,
+    baseDir as string,
+    root as string,
+    classes as map of string to string) {
+    def opts as pdfout.Options init pdfOptions($r);
+    $opts.images = loadImagesWith($deck, $baseDir, args.asBool($r, "verbose"), $root);
+    $opts.classes = $classes;
+    return pdfout.laidOut($deck, $opts);
 }
 
 /**
@@ -1149,7 +1551,10 @@ export func writePdfWith(
  * @param target {string} where to write
  * @param baseDir {string} the directory the first input file came from
  * @return {Written} the byte count and the slide page count
- * @throws {Error} kind "theme" when a name is unknown
+ * @throws {Error} kind "theme" for an unknown theme, ratio or mode, kind
+ *     "highlight" when the deck's `highlight:` is not true or false, kind
+ *     "limit" for a picture over `MAX_IMAGE_BYTES` or a deck over the Markdown
+ *     parser's budget
  */
 export func writeHandout(
     deck as slides.Deck,
@@ -1167,7 +1572,10 @@ export func writeHandout(
  * @param baseDir {string} the directory the first input file came from
  * @param root {string} the scratch directory, "" when no preprocessor ran
  * @return {Written} the byte count and the slide page count
- * @throws {Error} kind "theme" when a name is unknown
+ * @throws {Error} kind "theme" for an unknown theme, ratio or mode, kind
+ *     "highlight" when the deck's `highlight:` is not true or false, kind
+ *     "limit" for a picture over `MAX_IMAGE_BYTES` or a deck over the Markdown
+ *     parser's budget
  */
 export func writeHandoutWith(
     deck as slides.Deck,
@@ -1380,7 +1788,7 @@ export func run(argv as list of string) as int {
         return MISUSE;
     }
     def verb as string init $rest[0];
-    def files as list of string init $rest[len($rest) - (len($rest) - 1)..];
+    def files as list of string init $rest[1..];
     if (not lists.contains(commands(), $verb)) {
         io.eprintf(
             "%s: unknown command \"%s\"; try one of: %s\n",
@@ -1522,7 +1930,12 @@ func highlightOne(p as string) {
  * @param files {list of string} the input files, at least one
  * @param r {args.Result} the parsed command line
  * @return {int} `OK`, or `FAILED` when nothing could be produced
- * @throws {Error} kind "cli" or "theme" on bad input or an unknown name
+ * @throws {Error} kind "cli" for bad input (a missing file, a file given
+ *     twice, an output over an input, an empty deck), kind "slides" for a
+ *     malformed deck file, kind "theme", "start" or "highlight" for a bad
+ *     theme, start or `highlight:` setting, kind "plugin" for a preprocessor
+ *     that is misconfigured, missing or fails, kind "limit" for a file,
+ *     picture or deck over its cap, kind "httpd" when `serve` cannot bind
  */
 export func dispatch(verb as string, files as list of string, r as args.Result) as int {
     def baseDir as string init path.dir($files[0]);
@@ -1533,12 +1946,11 @@ export func dispatch(verb as string, files as list of string, r as args.Result) 
         return serveDeck($files, $r);
     }
     def given as string init args.asString($r, "out");
-    def verbose as bool init args.asBool($r, "verbose");
     def outDir as string init $baseDir;
     if (strings.trim($given) != "") {
         $outDir = path.dir(strings.trim($given));
     }
-    def pre as Preprocessed init preprocess(readSources($files), $baseDir, $outDir, $verbose);
+    def pre as Preprocessed init sourcesFor($files, $outDir, $r);
     # At function level: a `defer` runs when its own block exits, so one
     # inside an `if` would remove the directory before anything read it.
     defer discard($pre.root);
@@ -1575,9 +1987,17 @@ export func dispatch(verb as string, files as list of string, r as args.Result) 
         warnLost($w.lost);
         return OK;
     }
-    # build: both, sharing one parse and one base stem. The PDF's own flags are
-    # read first, so a bad one fails the run before the HTML half is written.
+    return buildBoth($deck, $files, $r, $pre.root);
+}
+
+# buildBoth is the `build` verb: the slideshow and the PDF from one parse, one
+# base stem, and one tokenisation of each code block. The PDF's own flags are
+# read first, so a bad one fails the run before the slideshow is written, and
+# the PDF reuses the runs the slideshow split the code into.
+func buildBoth(deck as slides.Deck, files as list of string, r as args.Result, root as string) {
     pdfOptions($r);
+    def baseDir as string init path.dir($files[0]);
+    def given as string init args.asString($r, "out");
     def base as string init stem($files[0]);
     if (strings.trim($given) != "") {
         $base = strings.trim($given);
@@ -1586,13 +2006,36 @@ export func dispatch(verb as string, files as list of string, r as args.Result) 
     def pdfTarget as string init $base + ".pdf";
     guardInputs($htmlTarget, $files);
     guardInputs($pdfTarget, $files);
-    def page as Written init writeHtmlIn($deck, $r, $htmlTarget, $pre.root, $baseDir);
+    def page as Shown init shownHtml($deck, $r, $htmlTarget, $root, $baseDir);
     announceFor($htmlTarget, $page.bytes, len($deck.slides), $r);
-    def printed as Written init writePdfWith($deck, $r, $pdfTarget, $baseDir, $pre.root);
-    announceFor($pdfTarget, $printed.bytes, len($deck.slides), $r);
-    warnOverflow($deck, $printed.pages);
-    warnLost($printed.lost);
+    def laid as pdfout.Laid init layPdf($deck, $r, $baseDir, $root, $page.classes);
+    def out as bytes init pdf.render($laid.doc);
+    fs.writeBytes($pdfTarget, $out);
+    announceFor($pdfTarget, len($out), len($deck.slides), $r);
+    warnOverflow($deck, pdf.getTotalPages($laid.doc));
+    warnLost($laid.lost);
     return OK;
+}
+
+# What writing the slideshow left for the PDF: its size, and how each code
+# block was split into runs; the page itself is let go once it is written.
+def struct Shown {
+    bytes as int,
+    classes as map of string to string
+};
+
+# shownHtml renders and writes the slideshow for a deck in `baseDir`.
+func shownHtml(
+    deck as slides.Deck,
+    r as args.Result,
+    target as string,
+    root as string,
+    baseDir as string) {
+    def shown as htmlout.Rendered init htmlout.renderWith(
+        $deck,
+        htmlOptionsIn($deck, $r, $root, $baseDir));
+    fs.writeString($target, $shown.html);
+    return Shown{bytes: len(encoding.encode("utf-8", $shown.html)), classes: $shown.classes};
 }
 
 /**
@@ -1631,7 +2074,7 @@ export func servedPage(files as list of string, r as args.Result) as string {
     def script as string init htmlout.reloadScript(RELOAD_PATH, POLL_MS);
     def baseDir as string init path.dir($files[0]);
     try {
-        def pre as Preprocessed init preprocess(readSources($files), $baseDir, $baseDir, false);
+        def pre as Preprocessed init sourcesFor($files, $baseDir, $r);
         defer discard($pre.root);
         def deck as slides.Deck init deckFrom($pre.sources);
         requireSlides($deck);
@@ -1655,15 +2098,88 @@ func servedUrl(addr as string) {
 }
 
 /**
+ * The host part of a listen address or a `Host` header: without the port, and
+ * without the brackets of an IPv6 literal, lower-cased.
+ * @param addr {string} `host:port`, `[v6]:port`, `:port` or a bare host
+ * @return {string} the host, "" when the address names none
+ */
+export func hostOf(addr as string) as string {
+    def a as string init strings.lower(strings.trim($addr));
+    if (strings.startsWith($a, "[")) {
+        def close as int init strings.indexOf($a, "]");
+        if ($close < 0) {
+            return $a;
+        }
+        return $a[1..$close];
+    }
+    def colon as int init strings.lastIndexOf($a, ":");
+    if ($colon >= 0 and strings.indexOf($a, ":") == $colon) {
+        return $a[..$colon];
+    }
+    return $a;
+}
+
+/**
+ * Whether a host is this machine's loopback: `localhost`, `127.x.x.x` or `::1`.
+ * @param host {string} a host as `hostOf` returns it
+ * @return {bool} true for a loopback host
+ */
+export func isLoopback(host as string) as bool {
+    return $host == "localhost" or strings.startsWith($host, "127.") or $host == "::1";
+}
+
+/**
+ * Whether `serve` answers a request, and if not, with what status.
+ *
+ * Only GET and HEAD are answered (405 otherwise). On a loopback address the
+ * request must also name a loopback host (403 otherwise): a page elsewhere
+ * that points a name it controls at 127.0.0.1 (DNS rebinding) sends its own
+ * name, and gets nothing.
+ * @param method {string} the request's method
+ * @param host {string} the host the request asked for (`httpd.host`)
+ * @param addr {string} the address `serve` listens on
+ * @return {int} 0 to answer, else the status to refuse with
+ */
+export func admitted(method as string, host as string, addr as string) as int {
+    if ($method != "GET" and $method != "HEAD") {
+        return 405;
+    }
+    if (isLoopback(hostOf($addr)) and not isLoopback(hostOf($host))) {
+        return 403;
+    }
+    return 0;
+}
+
+/**
+ * Whether `serve` hands out a file beside the deck: one whose extension is in
+ * `SERVED_TYPES`. Dotfiles and paths out of the directory are refused by
+ * `httpd.serveDir` itself.
+ * @param at {string} the request path
+ * @return {bool} true when the file may be served
+ */
+export func servable(at as string) as bool {
+    def lower as string init strings.lower($at);
+    for (def ext in SERVED_TYPES) {
+        if (strings.endsWith($lower, $ext)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
  * The `serve` verb: show the deck in a browser while it is being written.
  *
  * The slideshow is built when the browser asks for it, so it is always the
  * deck as it is on disk, and the page carries a script that polls the build
- * token and reloads when a file changes. Anything else is a file from the
- * deck's directory, so pictures beside the deck load as they will from the
- * published copy. One request is answered at a time: a deck is one page, and a
- * build is not shared between spawned workers, each of which would hold its
- * own copy. Nothing is written to disk.
+ * token and reloads when a file changes. Beside it, a picture, video, sound or
+ * font file from the deck's directory (`SERVED_TYPES`) is served, so what a
+ * slide links loads as it will from the published copy; nothing else is. Only
+ * GET and HEAD are answered, and on a loopback address only a request that
+ * names a loopback host (`admitted`). An address other machines can reach is
+ * served, with a warning. One request is answered at a time: a deck is one
+ * page, and a build is not shared between spawned workers, each of which would
+ * hold its own copy. Nothing is written to disk.
  * @param files {list of string} the input files
  * @param r {args.Result} the parsed command line, for `--addr` and the HTML flags
  * @return {int} `OK` once the server stops
@@ -1684,6 +2200,12 @@ export func serveDeck(files as list of string, r as args.Result) as int {
     def addr as string init strings.trim(args.asString($r, "addr"));
     def baseDir as string init dirOf(path.dir($files[0]));
     def srv as httpd.Server init httpd.listen($addr);
+    if (not isLoopback(hostOf($addr))) {
+        io.eprintf(
+            "%s: warning: %s is reachable from other machines, and so is the deck\n",
+            PROGRAM,
+            printable($addr));
+    }
     if (not args.asBool($r, "quiet")) {
         io.printf("serving %s at %s (ctrl-c to stop)\n", $files[0], servedUrl($addr));
     }
@@ -1700,6 +2222,14 @@ export func serveDeck(files as list of string, r as args.Result) as int {
         }
         def at as string init httpd.path($req);
         httpd.setHeader($req, "Cache-Control", "no-store");
+        def refused as int init admitted(httpd.method($req), httpd.host($req), $addr);
+        if ($refused == 405) {
+            httpd.setHeader($req, "Allow", "GET, HEAD");
+        }
+        if ($refused != 0) {
+            httpd.respond($req, $refused, "");
+            continue;
+        }
         if ($at == RELOAD_PATH) {
             httpd.setHeader($req, "Content-Type", "text/plain; charset=utf-8");
             httpd.respond($req, 200, fingerprint($files));
@@ -1713,6 +2243,10 @@ export func serveDeck(files as list of string, r as args.Result) as int {
             }
             httpd.setHeader($req, "Content-Type", "text/html; charset=utf-8");
             httpd.respond($req, 200, $page);
+            continue;
+        }
+        if (not servable($at)) {
+            httpd.respond($req, 404, "");
             continue;
         }
         httpd.serveDir($req, $baseDir);

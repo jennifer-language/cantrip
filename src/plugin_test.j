@@ -102,6 +102,7 @@ func testADefaultCommandFallsBackToGrimoire() {
     def spec as Plugin init Plugin{
         name: "mermaid",
         command: "cantrip-mermaid",
+        module: "",
         args: [],
         settings: '{}'
     };
@@ -118,7 +119,8 @@ func testAMissingPluginNamesEveryCandidate() {
         command: "cantrip-mermaid",
         args: [],
         path: "",
-        origin: NOWHERE
+        origin: NOWHERE,
+        mode: PROGRAM
     };
     testing.assertEqual(wanted($r), "cantrip-mermaid or grimoire-mermaid");
     $r.command = "./tools/draw";
@@ -141,6 +143,7 @@ func spec() {
     return Plugin{
         name: "mermaid",
         command: "cantrip-mermaid",
+        module: "",
         args: [],
         settings: '{"theme":"dark"}'
     };
@@ -217,6 +220,103 @@ func testABadReplyIsRefused() {
         "does not have: new.md");
 }
 
+/** Every malformed `chapters` is a plugin error, not a runtime fault. */
+func testAMalformedChaptersListIsRefused() {
+    testing.assertContains(badReply('{"api":1,"chapters":{"src":"talk.md"}}'), "not a list");
+    testing.assertContains(badReply('{"api":1,"chapters":[1]}'), "chapter 1 is not an object");
+    testing.assertContains(badReply('{"api":1,"chapters":[{"content":"x"}]}'), "no string `src`");
+    testing.assertContains(badReply('{"api":1,"chapters":[{"src":3,"content":"x"}]}'), "`src`");
+    testing.assertContains(
+        badReply('{"api":1,"chapters":[{"src":"talk.md"}]}'),
+        "(talk.md) has no string `content`");
+    testing.assertContains(
+        badReply('{"api":1,"chapters":[{"src":"talk.md","content":7}]}'),
+        "`content`");
+    testing.assertContains(
+        badReply('{"api":1,"chapters":[{"src":"talk.md","content":"a"},' +
+            '{"src":"talk.md","content":"b"}]}'),
+        "names talk.md twice");
+}
+
+# deep is `n` nested lists, past every decoder's depth cap.
+func deep(n as int) {
+    return strings.replicate("[", $n) + strings.replicate("]", $n);
+}
+
+/** A cap the decoder reaches is "limit", not rewrapped as "plugin". */
+func testAReachedCapKeepsItsKind() {
+    for (def kind in GENERIC_KINDS) {
+        testing.assertTrue(generic($kind));
+    }
+    testing.assertFalse(generic("plugin"));
+    testing.assertFalse(generic("runtime"));
+    def got as string init "";
+    try {
+        merge(spec(), chapters(), '{"api":1,"x":' + deep(5000) + '}');
+    } catch (e) {
+        $got = $e.kind;
+    }
+    testing.assertEqual($got, "limit");
+    $got = "";
+    try {
+        parseConfig("x = " + deep(5000) + "\n", "cantrip.toml");
+    } catch (e) {
+        $got = $e.kind;
+    }
+    testing.assertEqual($got, "limit");
+}
+
+/** inf and nan have no JSON form: a configuration error naming the file. */
+func testANonFiniteSettingIsAConfigError() {
+    testing.assertContains(
+        badConfig('[preprocessor.x]' + "\n" + 'scale = inf' + "\n"),
+        "inf or nan");
+    testing.assertContains(badConfig('[preprocessor.x]' + "\n" + 'n = [nan]' + "\n"), "/x/n/0");
+}
+
+/** `module` names a Jennifer module to load in-process, instead of a program. */
+func testAModuleTableIsRead() {
+    def got as list of Plugin init parseConfig(
+        '[preprocessor.emoji]' + "\n" + 'module = "./plugins/emoji.j"' + "\n" + 'size = 2' + "\n",
+        "cantrip.toml");
+    testing.assertEqual($got[0].module, "./plugins/emoji.j");
+    testing.assertEqual($got[0].command, "");
+    testing.assertEqual(len(candidates($got[0])), 0);
+    testing.assertContains($got[0].settings, '"module":"./plugins/emoji.j"');
+    testing.assertContains(
+        badConfig('[preprocessor.x]' + "\n" + 'module = "x.py"' + "\n"),
+        ".j file");
+    testing.assertContains(badConfig('[preprocessor.x]' + "\n" + 'module = 1' + "\n"), ".j file");
+    testing.assertContains(
+        badConfig('[preprocessor.x]' + "\n" + 'module = "x.j"' + "\n" + 'command = "y"' + "\n"),
+        "both command and module");
+    testing.assertContains(
+        badConfig('[preprocessor.x]' + "\n" + 'module = "x.j"' + "\n" + 'args = ["a"]' + "\n"),
+        "a module takes none");
+}
+
+/** A module plugin is listed as one, and a missing one is named by its path. */
+func testAModuleIsListedAsOne() {
+    def r as Resolved init Resolved{
+        name: "emoji",
+        command: "./emoji.j",
+        args: [],
+        path: "/d/emoji.j",
+        origin: IN_DECK,
+        mode: MODULE
+    };
+    testing.assertEqual(
+        listing([$r])[0],
+        "preprocessor  emoji  ->  /d/emoji.j  (module, in this deck)");
+    $r.path = "";
+    $r.origin = NOWHERE;
+    testing.assertEqual(wanted($r), "./emoji.j");
+    testing.assertContains(concerns([$r])[0], "nothing named ./emoji.j was found");
+    testing.assertEqual(PROGRAM, "program");
+    testing.assertEqual(MODULE, "module");
+    testing.assertEqual(REPLY, "reply");
+}
+
 # --- reporting ---------------------------------------------------------
 
 func testThePlanIsListedWithItsOrigin() {
@@ -226,14 +326,16 @@ func testThePlanIsListedWithItsOrigin() {
             command: "cantrip-mermaid",
             args: [],
             path: "/usr/bin/grimoire-mermaid",
-            origin: ON_PATH
+            origin: ON_PATH,
+            mode: PROGRAM
         },
         Resolved{
             name: "k",
             command: "./tools/k",
             args: ["-v"],
             path: "/d/tools/k",
-            origin: IN_DECK
+            origin: IN_DECK,
+            mode: PROGRAM
         }
     ];
     def lines as list of string init listing($plan);
@@ -246,16 +348,31 @@ func testThePlanIsListedWithItsOrigin() {
 
 func testOnlyWhatCannotBeReviewedIsAConcern() {
     def plan as list of Resolved init [
-        Resolved{name: "a", command: "./a", args: [], path: "/d/a", origin: IN_DECK},
+        Resolved{name: "a", command: "./a", args: [], path: "/d/a", origin: IN_DECK, mode: PROGRAM},
         Resolved{
             name: "b",
             command: "cantrip-b",
             args: [],
             path: "/usr/bin/cantrip-b",
-            origin: ON_PATH
+            origin: ON_PATH,
+            mode: PROGRAM
         },
-        Resolved{name: "c", command: "/opt/c", args: [], path: "/opt/c", origin: OUTSIDE},
-        Resolved{name: "d", command: "cantrip-d", args: [], path: "", origin: NOWHERE}
+        Resolved{
+            name: "c",
+            command: "/opt/c",
+            args: [],
+            path: "/opt/c",
+            origin: OUTSIDE,
+            mode: PROGRAM
+        },
+        Resolved{
+            name: "d",
+            command: "cantrip-d",
+            args: [],
+            path: "",
+            origin: NOWHERE,
+            mode: PROGRAM
+        }
     ];
     def got as list of string init concerns($plan);
     testing.assertEqual(len($got), 3);

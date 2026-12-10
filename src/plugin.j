@@ -3,13 +3,18 @@
 # pragma-jennifer-version: >=0.29.0
 
 /**
- * Preprocessors: programs that rewrite a deck's Markdown before it is rendered,
+ * Preprocessors: plugins that rewrite a deck's Markdown before it is rendered,
  * speaking Grimoire's plugin contract, api 1.
  *
- * A plugin is a separate executable, not a Jennifer module: `import` resolves
- * at parse time, so an installed Cantrip cannot load code it was not built
- * with. The contract is Grimoire's on purpose. A deck is described the way
- * Grimoire describes a book - each input file is a chapter - so a Grimoire
+ * A plugin runs in one of two ways, with the same request and the same reply:
+ *
+ * | Mode | What runs | How |
+ * | - | - | - |
+ * | program | an executable in any language | the request on stdin, the reply on stdout |
+ * | module | a Jennifer module exporting `reply(request as string) as string` | loaded in-process with the `plugin` library, also on `jennifer-tiny` |
+ *
+ * The contract is Grimoire's on purpose. A deck is described the way Grimoire
+ * describes a book - each input file is a chapter - so a Grimoire
  * preprocessor such as `grimoire-katex` or `grimoire-mermaid` runs over a deck
  * unchanged, and a plugin written for Cantrip runs over a book.
  *
@@ -28,8 +33,8 @@
  *
  * This module holds the parts that are values in, values out: reading the
  * configuration, building a request, applying a reply, and describing a plan.
- * Finding a program, running it, and the scratch directory its files go to
- * are I/O, and live in `cli.j`.
+ * Finding a plugin, running or loading it, and the scratch directory its files
+ * go to are I/O, and live in `cli.j`.
  * @module plugin
  * @author mplx <mplx@jennifer-lang.dev>
  * @license LGPL-3.0-only
@@ -41,6 +46,7 @@ use io;
 use maps;
 use time;
 use convert;
+use lists;
 
 /** The contract version this build speaks; Grimoire's api 1. */
 export def const API as int init 1;
@@ -63,6 +69,31 @@ export def const ON_PATH as string init "found on PATH";
 /** A program that was not found at all. */
 export def const NOWHERE as string init "not found";
 
+/** A plugin run as a program: the request on stdin, the reply on stdout. */
+export def const PROGRAM as string init "program";
+
+/** A plugin loaded in-process as a Jennifer module and called through `reply`. */
+export def const MODULE as string init "module";
+
+/** The function a module plugin exports: api 1 JSON request in, JSON reply out. */
+export def const REPLY as string init "reply";
+
+/**
+ * The error kinds every library shares: a reached cap, a timeout, a closed
+ * peer, a cancelled task. A catch that rewraps an error into kind "plugin"
+ * passes these on unchanged, so a cap is never reported as a plugin fault.
+ */
+export def const GENERIC_KINDS as list of string init ["limit", "timeout", "closed", "cancelled"];
+
+/**
+ * Whether an error kind is one of `GENERIC_KINDS`.
+ * @param kind {string} the kind of a caught error
+ * @return {bool} true when a rewrapping catch must rethrow it unchanged
+ */
+export func generic(kind as string) as bool {
+    return lists.contains(GENERIC_KINDS, $kind);
+}
+
 /**
  * What this build offers on top of api 1, as Grimoire names it: `files`
  * (`plugin.files` and `book.generated`) and `mathml` (a `<math>` element
@@ -77,16 +108,19 @@ export func features() as list of string {
  * One configured preprocessor.
  *
  * `settings` is the whole table from `cantrip.toml`, already converted to JSON,
- * because that is the shape the plugin receives it in; Cantrip reads `command`
- * and `args` out of it and passes the rest through unread.
+ * because that is the shape the plugin receives it in; Cantrip reads `command`,
+ * `module` and `args` out of it and passes the rest through unread.
  * @field name {string} the table name, `[preprocessor.NAME]`
- * @field command {string} the program to run; `cantrip-NAME` by default
+ * @field command {string} the program to run; `cantrip-NAME` by default, ""
+ *   when `module` is set
+ * @field module {string} the module to load in-process, "" for a program
  * @field args {list of string} arguments passed before the request
  * @field settings {string} the whole table as a JSON object
  */
 export def struct Plugin {
     name as string,
     command as string,
+    module as string,
     args as list of string,
     settings as string
 };
@@ -118,20 +152,23 @@ export def struct Chapter {
 };
 
 /**
- * One configured plugin, and the program it would actually run.
+ * One configured plugin, and the program or module it would actually run.
  * @field name {string} the table name
- * @field command {string} the command as configured
+ * @field command {string} the command as configured, or the `module` path
  * @field args {list of string} the arguments that come before the request
- * @field path {string} the program that will run, "" when nothing was found
+ * @field path {string} the program or module that will run, "" when nothing
+ *   was found
  * @field origin {string} where it came from: `IN_DECK`, `OUTSIDE`, `ON_PATH`
  *   or `NOWHERE`
+ * @field mode {string} `PROGRAM` or `MODULE`
  */
 export def struct Resolved {
     name as string,
     command as string,
     args as list of string,
     path as string,
-    origin as string
+    origin as string,
+    mode as string
 };
 
 # fail raises a plugin error that names the plugin, because "exit 1" on its
@@ -187,7 +224,7 @@ export func jsonOf(doc as toml.Value, ptr as string) as string {
         }
         when "string" { return json.encode(toml.asString($doc, $ptr)); }
         when "int" { return convert.toString(toml.asInt($doc, $ptr)); }
-        when "float" { return json.encode(toml.asFloat($doc, $ptr)); }
+        when "float" { return finiteJson($doc, $ptr); }
         when "bool" { if (toml.asBool($doc, $ptr)) {
             return "true";
         }
@@ -198,6 +235,26 @@ export func jsonOf(doc as toml.Value, ptr as string) as string {
         }
         else { return "null"; }
     }
+}
+
+# finiteJson is a TOML float as JSON. TOML has `inf` and `nan`, which JSON and
+# Jennifer have not: `toml.asFloat` refuses them with kind "runtime", and that
+# becomes a "plugin" error naming the key.
+func finiteJson(doc as toml.Value, ptr as string) {
+    try {
+        return json.encode(toml.asFloat($doc, $ptr));
+    } catch (e) {
+        if ($e.kind != "runtime") {
+            throw $e;
+        }
+    }
+    throw Error{
+        kind: "plugin",
+        message: "the value at " + $ptr + " is inf or nan, which JSON cannot carry",
+        file: "",
+        line: 0,
+        col: 0
+    };
 }
 
 # localText renders a TOML local date, time or date-time as its TOML text, which
@@ -279,6 +336,9 @@ export func parseConfig(text as string, file as string) as list of Plugin {
     try {
         $doc = toml.decode($text);
     } catch (e) {
+        if (generic($e.kind)) {
+            throw $e;
+        }
         configError($file, $e.message);
     }
     for (def key in toml.keys($doc, "")) {
@@ -315,14 +375,53 @@ export func parseConfig(text as string, file as string) as list of Plugin {
             }
             $command = toml.asString($doc, $ptr + "/command");
         }
+        def module as string init moduleOf($doc, $ptr, $file, $name);
+        if ($module != "") {
+            $command = "";
+        }
         $out[] = Plugin{
             name: $name,
             command: $command,
+            module: $module,
             args: argsOf($doc, $ptr, $file, $name),
-            settings: jsonOf($doc, $ptr)
+            settings: settingsOf($doc, $ptr, $file)
         };
     }
     return $out;
+}
+
+# moduleOf reads a table's `module`: a path to a `.j` file, or "" for none. A
+# table names a program or a module, not both, and a module takes no `args`.
+func moduleOf(doc as toml.Value, ptr as string, file as string, name as string) {
+    if (not toml.has($doc, $ptr + "/module")) {
+        return "";
+    }
+    def key as string init "preprocessor." + $name;
+    if (toml.typeOf($doc, $ptr + "/module") != "string" or
+        not strings.endsWith(strings.trim(toml.asString($doc, $ptr + "/module")), ".j")) {
+        configError($file, $key + ".module must be the path of a .j file");
+    }
+    if (toml.has($doc, $ptr + "/command")) {
+        configError($file, $key + " sets both command and module; give one");
+    }
+    if (toml.has($doc, $ptr + "/args")) {
+        configError($file, $key + ".args goes with a command; a module takes none");
+    }
+    return strings.trim(toml.asString($doc, $ptr + "/module"));
+}
+
+# settingsOf is a table as JSON, with a value JSON cannot carry reported
+# against the file.
+func settingsOf(doc as toml.Value, ptr as string, file as string) {
+    try {
+        return jsonOf($doc, $ptr);
+    } catch (e) {
+        if ($e.kind != "plugin") {
+            throw $e;
+        }
+        configError($file, $e.message);
+    }
+    return "";
 }
 
 /**
@@ -331,11 +430,16 @@ export func parseConfig(text as string, file as string) as list of Plugin {
  * A table that sets no `command` runs `cantrip-NAME`, and when there is no such
  * program, `grimoire-NAME`: the plugins written for Grimoire speak the same
  * contract, so `[preprocessor.mermaid]` finds an installed `grimoire-mermaid`.
- * A `command` the table sets is tried alone.
+ * A `command` the table sets is tried alone; a table that sets `module` runs
+ * no command.
  * @param spec {Plugin} the configured plugin
- * @return {list of string} one or two commands
+ * @return {list of string} none, one or two commands
  */
 export func candidates(spec as Plugin) as list of string {
+    if ($spec.module != "") {
+        def none as list of string;
+        return $none;
+    }
     if ($spec.command == "cantrip-" + $spec.name) {
         return [$spec.command, "grimoire-" + $spec.name];
     }
@@ -413,19 +517,24 @@ export func request(
  *
  * The reply may be sparse: a file it does not mention keeps its text. One the
  * deck does not have is an error rather than a new file, because the command
- * line decides what a deck holds.
+ * line decides what a deck holds. `chapters` is a list of objects, each with
+ * a string `src` and a string `content`, each file named once.
  * @param spec {Plugin} the plugin that replied
  * @param chapters {list of Chapter} the files before the reply
- * @param reply {string} what the plugin wrote to stdout
+ * @param reply {string} what the plugin wrote to stdout, or its `reply` returned
  * @return {list of Chapter} the files after it, in the same order
- * @throws {Error} kind "plugin" for a reply that is not api 1 JSON or that
- *   rewrites a file the deck does not have
+ * @throws {Error} kind "plugin" for a reply that is not api 1 JSON, has a
+ *   malformed `chapters`, names a file twice, or rewrites a file the deck
+ *   does not have; a generic kind (`GENERIC_KINDS`) from the decoder unchanged
  */
 export func merge(spec as Plugin, chapters as list of Chapter, reply as string) as list of Chapter {
     def doc as json.Value init json.decode('{}');
     try {
         $doc = json.decode($reply);
     } catch (e) {
+        if (generic($e.kind)) {
+            throw $e;
+        }
         fail($spec.name, "reply is not JSON: " + $e.message);
     }
     if (json.typeOf($doc) != "map" or not json.has($doc, "/api")) {
@@ -442,12 +551,30 @@ export func merge(spec as Plugin, chapters as list of Chapter, reply as string) 
     if (not json.has($doc, "/chapters")) {
         return $out;
     }
+    if (json.typeOf($doc, "/chapters") != "list") {
+        fail($spec.name, "reply's `chapters` is not a list");
+    }
+    def seen as map of string to bool init {};
     for (def i in 0..json.length($doc, "/chapters")) {
         def at as string init "/chapters/" + convert.toString($i);
+        def which as string init "reply's chapter " + convert.toString($i + 1);
+        if (json.typeOf($doc, $at) != "map") {
+            fail($spec.name, $which + " is not an object");
+        }
+        if (json.typeOf($doc, $at + "/src") != "string") {
+            fail($spec.name, $which + " has no string `src`");
+        }
         def src as string init json.asString($doc, $at + "/src");
+        if (json.typeOf($doc, $at + "/content") != "string") {
+            fail($spec.name, $which + " (" + $src + ") has no string `content`");
+        }
         if (not maps.has($index, $src)) {
             fail($spec.name, "reply rewrites a file the deck does not have: " + $src);
         }
+        if (maps.has($seen, $src)) {
+            fail($spec.name, "reply names " + $src + " twice");
+        }
+        $seen[$src] = true;
         $out[$index[$src]].content = json.asString($doc, $at + "/content");
     }
     return $out;
@@ -481,8 +608,12 @@ export func listing(plan as list of Resolved) as list of string {
         if ($target == "") {
             $target = $r.command;
         }
+        def origin as string init $r.origin;
+        if ($r.mode == MODULE) {
+            $origin = MODULE + ", " + $origin;
+        }
         def line as string init "preprocessor  " + padded($r.name, $names) + "  ->  " + $target +
-            "  (" + $r.origin + ")";
+            "  (" + $origin + ")";
         if (len($r.args) > 0) {
             $line = $line + "\n" + padded("", 14 + $names) + "      args: " +
                 strings.join($r.args, " ");
@@ -493,15 +624,23 @@ export func listing(plan as list of Resolved) as list of string {
 }
 
 /**
- * The programs looked for, in the order tried, joined with " or ": what a
- * message names when none of them was found.
+ * The programs looked for, in the order tried, joined with " or ", or the
+ * module: what a message names when none of them was found.
  * @param r {Resolved} the resolved plugin
  * @return {string} for example "cantrip-mermaid or grimoire-mermaid"
  */
 export func wanted(r as Resolved) as string {
-    return strings.join(
-        candidates(Plugin{name: $r.name, command: $r.command, args: [], settings: '{}'}),
-        " or ");
+    if ($r.mode == MODULE) {
+        return $r.command;
+    }
+    def spec as Plugin init Plugin{
+        name: $r.name,
+        command: $r.command,
+        module: "",
+        args: [],
+        settings: '{}'
+    };
+    return strings.join(candidates($spec), " or ");
 }
 
 /**
