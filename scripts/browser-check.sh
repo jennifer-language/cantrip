@@ -18,7 +18,7 @@
 # the black screen (b, .) and the talk clock, and a reload keeping what the
 # viewer changed;
 # and Escape, which closes an overlay first and then goes back to the page the
-# slideshow was opened from.
+# slideshow was opened from; and MathML, which must run no script.
 #
 # Skips (exit 0) when no Chromium is installed. Set JENNIFER and CHROMIUM to
 # pick the interpreter and the browser.
@@ -450,6 +450,37 @@ awk -v probe="$work/esc.js" '
     { print }
 ' "$work/deck.html" > "$work/esc.html"
 
+# MathML reaches the page without --raw-html, so nothing in it may run. Inside
+# mi, mn, mo, ms and mtext a browser parses HTML: an <img onerror> or a
+# <script> there must stay escaped, and a CDATA section, which an HTML parser
+# ends at its first ">", must not smuggle one in. A plain formula is still
+# drawn. The probe: "<what ran, or safe> <math elements on the page>".
+{
+    printf -- '---\ntitle: Maths\n---\n\n# Maths\n\n'
+    printf '<math xmlns="http://www.w3.org/1998/Math/MathML"><mtext><img src="x" onerror="window.ran=1"/></mtext></math>\n\n'
+    printf 'Inline <math xmlns="http://www.w3.org/1998/Math/MathML"><mtext><script>window.ran=2</script></mtext></math> here.\n\n'
+    printf 'Inline <math xmlns="http://www.w3.org/1998/Math/MathML"><mi><![CDATA[a><img src="x" onerror="window.ran=3">]]></mi></math> here.\n\n'
+    printf '<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math>\n'
+} > "$work/maths.md"
+"$JENNIFER" run bin/cantrip html "$work/maths.md" --out "$work/maths-deck.html" >/dev/null
+cat > "$work/maths.js" <<'EOF2'
+<script>
+window.addEventListener("load", function () {
+    setTimeout(function () {
+        var o = document.createElement("output");
+        o.id = "probe";
+        o.textContent = (window.ran ? "ran-" + window.ran : "safe") + " " +
+            document.querySelectorAll("math").length;
+        document.body.appendChild(o);
+    }, 300);
+});
+</script>
+EOF2
+awk -v probe="$work/maths.js" '
+    /<\/body>/ { while ((getline line < probe) > 0) print line }
+    { print }
+' "$work/maths-deck.html" > "$work/maths.html"
+
 status=0
 check() {
     label="$1"
@@ -521,4 +552,6 @@ check "Esc closes an overlay, then goes back only with a referrer" 1280,800 \
     "file://$work/esc.html?notes=0" "closed stayed stayed closed stayed back"
 check "Esc in fullscreen ends the presentation, once" 1280,800 \
     "file://$work/fs.html?notes=0" "closed stayed back 1"
+check "MathML runs no script, a formula is still drawn" 1280,800 \
+    "file://$work/maths.html" "safe 2"
 exit "$status"

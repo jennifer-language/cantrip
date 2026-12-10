@@ -149,3 +149,57 @@ func testEachDisplayLineIsCentredOnItsOwn() {
 func testTheNamespaceIsMathMls() {
     testing.assertEqual(namespace(), "http://www.w3.org/1998/Math/MathML");
 }
+
+# --- the allowlist ------------------------------------------------------
+
+/**
+ * A browser reads the children of mi, mn, mo, ms and mtext as HTML, so an
+ * element there runs as HTML whatever namespace the XML gave it: every
+ * element and attribute must be on the allowlists, and a token element holds
+ * text only.
+ */
+func testOnlyAllowedMarkupIsAccepted() {
+    for (def inside in [
+        '<mtext><script>alert(1)</script></mtext>',
+        '<mtext><iframe srcdoc="x"></iframe></mtext>',
+        '<mi><img src="x" onerror="alert(1)"/></mi>',
+        '<mo><mi>x</mi></mo>',
+        '<mtext><mglyph/></mtext>',
+        '<annotation-xml encoding="text/html"><b>x</b></annotation-xml>',
+        '<maction actiontype="toggle"><mi>x</mi></maction>',
+        '<mi class="x">x</mi>',
+        '<mi id="x">x</mi>',
+        '<mi xmlns="http://www.w3.org/1998/Math/MathML" mathvariant="bold" foo="1">x</mi>',
+        '<m:mi xmlns:m="http://www.w3.org/1998/Math/MathML">x</m:mi>'
+    ]) {
+        testing.assertFalse(accepted(OPEN + $inside + "</math>"));
+    }
+    testing.assertFalse(accepted('<math xmlns="http://www.w3.org/1998/Math/MathML" ' +
+        'xmlns:m="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math>'));
+    def spaced as string init OPEN + '<mspace width="1em"/>';
+    testing.assertTrue(accepted($spaced + '<mi mathvariant="bold">x</mi></math>'));
+    testing.assertTrue(lists.contains(ELEMENTS, "semantics"));
+    testing.assertTrue(lists.contains(TOKENS, "mtext"));
+    testing.assertTrue(lists.contains(ATTRIBUTES, "mathvariant"));
+}
+
+/**
+ * What reaches the page is the parsed tree written out again: a CDATA section
+ * or a comment that an HTML parser would end early cannot smuggle markup in.
+ */
+func testTheElementIsWrittenOutAgain() {
+    def cdata as string init OPEN + '<mi><![CDATA[a><img src=x onerror=alert(1)>]]></mi></math>';
+    testing.assertTrue(accepted($cdata));
+    testing.assertEqual(
+        canonical($cdata),
+        OPEN + '<mi>a&gt;&lt;img src=x onerror=alert(1)&gt;</mi></math>');
+    def comment as string init OPEN + '<mi>x<!--><img src=x onerror=alert(1)>--></mi></math>';
+    testing.assertTrue(accepted($comment));
+    testing.assertEqual(canonical($comment), OPEN + '<mi>x</mi></math>');
+    def block as doctree.Node init markdown.parse(
+        OPEN + "\n" + '<mi>x<![CDATA[<b>]]></mi></math>' + "\n").children[0];
+    testing.assertEqual(blockMarkup($block), OPEN + "\n" + '<mi>x&lt;b&gt;</mi></math>');
+    def r as list of Run init runs(paragraph("Inline " + $cdata + " here.").children);
+    testing.assertEqual(len($r), 1);
+    testing.assertFalse(strings.contains($r[0].markup, "<img"));
+}

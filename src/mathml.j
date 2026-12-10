@@ -13,9 +13,15 @@
  * so a run from an opening `<math` to its `</math>` is put back together here.
  *
  * MathML is not raw HTML. An element is accepted only when it is well-formed
- * XML, every element in it is in the MathML namespace, and no attribute can run
- * or fetch anything (`on*`, `href`, `src`, `style`, or one in another
- * namespace). Such an element reaches the slideshow whatever `--raw-html` says;
+ * XML and everything in it is on an allowlist: unprefixed presentation MathML
+ * elements in the MathML namespace (`ELEMENTS`), presentation attributes only
+ * (`ATTRIBUTES`), and in the token elements (`mi`, `mn`, `mo`, `ms`, `mtext`,
+ * `annotation`) text only. A browser parses the children of `mi`, `mn`, `mo`,
+ * `ms` and `mtext` as HTML, so an element there, MathML namespace or not,
+ * would be HTML; `annotation-xml` is left out for the same reason. Such an
+ * element reaches the slideshow whatever `--raw-html` says, written out again
+ * from the parsed tree (`canonical`) so that no comment, CDATA section or other
+ * markup the XML parser read differently from a browser's HTML parser survives;
  * anything else is left exactly as before.
  *
  * - The slideshow carries the element, and the browser draws it.
@@ -41,9 +47,117 @@ def const NS as string init "http://www.w3.org/1998/Math/MathML";
 # An opening `<math` tag: the name, then a space, a slash or the bracket.
 def const OPENER as string init '^<math[\s/>]';
 
-# Attributes that can run or fetch something. Everything else MathML has is
-# presentation.
-def const UNSAFE as list of string init ["href", "src", "style"];
+/**
+ * The elements a `<math>` element may hold: presentation MathML, and the
+ * `semantics` / `annotation` pair that carries the TeX source.
+ */
+export def const ELEMENTS as list of string init [
+    "math",
+    "semantics",
+    "annotation",
+    "mrow",
+    "mi",
+    "mn",
+    "mo",
+    "ms",
+    "mtext",
+    "mspace",
+    "mfrac",
+    "msqrt",
+    "mroot",
+    "mstyle",
+    "merror",
+    "mpadded",
+    "mphantom",
+    "menclose",
+    "msub",
+    "msup",
+    "msubsup",
+    "munder",
+    "mover",
+    "munderover",
+    "mmultiscripts",
+    "mprescripts",
+    "none",
+    "mtable",
+    "mtr",
+    "mtd",
+    "mlabeledtr"
+];
+
+/**
+ * The elements that hold text and no element: `mi`, `mn`, `mo`, `ms` and
+ * `mtext`, whose children a browser reads as HTML, so an element under one is
+ * refused; `annotation`, which carries the TeX; and the empty `mspace`.
+ */
+export def const TOKENS as list of string init [
+    "mi",
+    "mn",
+    "mo",
+    "ms",
+    "mtext",
+    "annotation",
+    "mspace"
+];
+
+/**
+ * The attributes an element may carry: presentation only, nothing that runs,
+ * fetches or styles. `xmlns` is accepted with the MathML namespace as its value.
+ */
+export def const ATTRIBUTES as list of string init [
+    "xmlns",
+    "display",
+    "displaystyle",
+    "scriptlevel",
+    "scriptsizemultiplier",
+    "scriptminsize",
+    "mathvariant",
+    "mathsize",
+    "mathcolor",
+    "mathbackground",
+    "dir",
+    "fence",
+    "separator",
+    "stretchy",
+    "symmetric",
+    "largeop",
+    "movablelimits",
+    "accent",
+    "accentunder",
+    "form",
+    "lspace",
+    "rspace",
+    "minsize",
+    "maxsize",
+    "linethickness",
+    "numalign",
+    "denomalign",
+    "bevelled",
+    "width",
+    "height",
+    "depth",
+    "voffset",
+    "align",
+    "columnalign",
+    "rowalign",
+    "columnspacing",
+    "rowspacing",
+    "columnlines",
+    "rowlines",
+    "columnwidth",
+    "columnspan",
+    "rowspan",
+    "frame",
+    "framespacing",
+    "equalrows",
+    "equalcolumns",
+    "side",
+    "minlabelspacing",
+    "notation",
+    "lquote",
+    "rquote",
+    "encoding"
+];
 
 /**
  * The MathML namespace.
@@ -53,22 +167,27 @@ export func namespace() as string {
     return NS;
 }
 
-# safeElement checks one element and everything under it.
+# safeElement checks one element and everything under it against the
+# allowlists: an unprefixed MathML element, allowed attributes, and no element
+# inside a token element.
 func safeElement(e as xml.Value) {
-    if (xml.namespace($e) != NS) {
+    if (xml.namespace($e) != NS or xml.tag($e) != xml.localName($e) or
+        not lists.contains(ELEMENTS, xml.localName($e))) {
         return false;
     }
     for (def name in xml.attrs($e)) {
-        def lower as string init strings.lower($name);
-        if ($lower == "xmlns") {
-            continue;
+        if (not lists.contains(ATTRIBUTES, $name)) {
+            return false;
         }
-        if (strings.startsWith($lower, "on") or lists.contains(UNSAFE, $lower) or
-            strings.contains($lower, ":")) {
+        if ($name == "xmlns" and xml.attr($e, $name) != NS) {
             return false;
         }
     }
-    for (def c in xml.children($e)) {
+    def kids as list of xml.Value init xml.children($e);
+    if (lists.contains(TOKENS, xml.localName($e)) and len($kids) > 0) {
+        return false;
+    }
+    for (def c in $kids) {
         if (not safeElement($c)) {
             return false;
         }
@@ -77,8 +196,22 @@ func safeElement(e as xml.Value) {
 }
 
 /**
- * Whether markup is one `<math>` element this module accepts: well-formed, all
- * MathML, and nothing in it that runs or fetches.
+ * An accepted element written out again from its parsed tree: what the
+ * slideshow carries in place of the text the deck wrote. Text and attribute
+ * values are escaped, and comments, CDATA sections and processing
+ * instructions are gone, so the browser's HTML parser reads exactly the tree
+ * the XML parser checked.
+ * @param markup {string} an accepted element
+ * @return {string} the element as XML
+ */
+export func canonical(markup as string) as string {
+    return xml.encode(xml.decode(strings.trim($markup)));
+}
+
+/**
+ * Whether markup is one `<math>` element this module accepts: well-formed, and
+ * every element and attribute in it on the allowlists (`ELEMENTS`, `TOKENS`,
+ * `ATTRIBUTES`).
  * @param markup {string} the element as text
  * @return {bool} true when it is accepted
  */
@@ -143,7 +276,7 @@ func xmlText(text as string) {
  * One inline `<math>` element among a node's children.
  * @field first {int} the index of its opening tag
  * @field last {int} the index of its closing tag
- * @field markup {string} the element as text
+ * @field markup {string} the element as `canonical` writes it
  */
 export def struct Run {
     first as int,
@@ -180,7 +313,7 @@ export func runs(nodes as list of doctree.Node) as list of Run {
             $i = $i + 1;
             continue;
         }
-        $out[] = Run{first: $i, last: $j, markup: $markup};
+        $out[] = Run{first: $i, last: $j, markup: canonical($markup)};
         $i = $j + 1;
     }
     return $out;
@@ -220,7 +353,7 @@ func joined(nodes as list of doctree.Node, first as int, last as int) {
  * The element an HTML block holds, when it is one accepted `<math>` element,
  * or "".
  * @param n {doctree.Node} a block node
- * @return {string} the markup, or ""
+ * @return {string} the markup as `canonical` writes it, or ""
  */
 export func blockMarkup(n as doctree.Node) as string {
     if ($n.kind != "html_block" or not regex.matches(OPENER, strings.trim($n.text))) {
@@ -229,7 +362,7 @@ export func blockMarkup(n as doctree.Node) as string {
     if (not accepted($n.text)) {
         return "";
     }
-    return strings.trim($n.text);
+    return canonical($n.text);
 }
 
 /**
