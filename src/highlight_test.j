@@ -452,3 +452,34 @@ func testGuess() {
     testing.assertEqual(guess(".env.example", "A=1\n"), "");
     testing.assertEqual(guess("bin/tool", "no shebang\n"), "");
 }
+
+/** A class string stands for the runs, one letter per character. */
+func testClassStringsRoundTrip() {
+    def code as string init "let x = \"é\"; // c\nfn(1)";
+    def runs as list of Token init tokens($code, "js");
+    def classes as string init classesOf($runs);
+    testing.assertEqual(len($classes), len($code));
+    testing.assertEqual(runsOf($code, $classes), $runs);
+    testing.assertEqual(runsOf("", ""), []);
+    testing.assertEqual(CLASSES[0], "");
+    testing.assertEqual(
+        classesOf([Token{cls: "", text: "ab"}, Token{cls: "keyword", text: "c"}]),
+        "aae");
+    def kind as string init "";
+    try {
+        classesOf([Token{cls: "nope", text: "x"}]);
+    } catch (e) {
+        $kind = $e.kind;
+    }
+    testing.assertEqual($kind, "highlight");
+}
+
+/** A block another renderer split is taken from the map, else split here. */
+func testTokensInReusesWhatWasSplit() {
+    def key as string init runsKey("x = 1", "python");
+    testing.assertEqual(tokensIn({}, "x = 1", "python"), tokens("x = 1", "python"));
+    def plain as list of Token init tokensIn({$key: "aaaaa"}, "x = 1", "python");
+    testing.assertEqual($plain, [Token{cls: "", text: "x = 1"}]);
+    testing.assertEqual(runsHtml($plain), "x = 1");
+    testing.assertEqual(runsHtml(tokens("<a>", "")), toHtml("<a>", ""));
+}

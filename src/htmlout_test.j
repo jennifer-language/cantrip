@@ -10,6 +10,8 @@
  */
 
 use testing;
+use time;
+use maps;
 
 /**
  * A two-slide deck with notes, metadata, and inline markup to escape.
@@ -178,7 +180,8 @@ func testSectionCredit() {
         $first,
         '<div class="cantrip-slide-credit">Powered by Jennifer&#39;s Cantrip - ' +
             'Markdown into slide decks, <a href="https://github.com/jennifer-language/cantrip">' +
-            'https://github.com/jennifer-language/cantrip</a></div><div class="cantrip-slide-number">');
+            'https://github.com/jennifer-language/cantrip</a></div>' +
+            '<div class="cantrip-slide-number">');
     testing.assertTrue(strings.indexOf($first, "cantrip-slide-credit") <
         strings.indexOf($first, "cantrip-slide-notes"));
     testing.assertFalse(strings.contains(
@@ -364,7 +367,7 @@ func testClockAndBlackScreen() {
 func testViewerStateIsKept() {
     def js as string init script();
     testing.assertContains($js, 'var stateKey = "cantrip:" + location.pathname;');
-    testing.assertContains($js, 'catch (err) { kept = {}; }');
+    testing.assertContains($js, '} catch (err) {' + "\n" + '        kept = {};');
     testing.assertContains(
         $js,
         'if (notes && places.indexOf(kept.at) >= 0) { notes.dataset.at = kept.at; }');
@@ -912,14 +915,17 @@ func testNotesStayPlain() {
 
 # --- MathML and embedded pictures --------------------------------------
 
-def const MATH as string init '<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><annotation encoding="application/x-tex">x^2</annotation></math>';
+def const MATH as string init '<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi>' +
+    '<annotation encoding="application/x-tex">x^2</annotation></math>';
 
 # MathML reaches the slideshow as markup without --raw-html, inline and as a
 # block, while other raw HTML on the same slide stays escaped.
 func testMathMlPassesThroughAndRawHtmlDoesNot() {
     def slide as slides.Slide init slides.parse(
         "# M\n\nInline " + MATH +
-            " here, <b>bold</b>.\n\n<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\">\n<mi>y</mi></math>\n").slides[0];
+            " here, <b>bold</b>.\n\n" +
+            '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">' +
+            "\n<mi>y</mi></math>\n").slides[0];
     def got as string init body($slide, defaults());
     testing.assertContains($got, "Inline " + MATH + " here");
     testing.assertContains(
@@ -968,7 +974,8 @@ func testTheFaviconGoesInTheHead() {
 
 # A deck's lang: picks the slideshow's own words.
 func testTheSlideshowSpeaksTheDecksLanguage() {
-    def deck as slides.Deck init slides.parse("---\nlang: de\n---\n# Eins\n\n<!-- notes: x -->\n\n---\n\nText\n");
+    def deck as slides.Deck init slides.parse(
+        "---\nlang: de\n---\n# Eins\n\n<!-- notes: x -->\n\n---\n\nText\n");
     def page as string init render($deck, defaults());
     testing.assertContains($page, "<td>nächste Folie</td>");
     testing.assertContains($page, 'aria-label="Steuerung der Präsentation"');
@@ -1014,4 +1021,48 @@ func testTheScriptShrinksTallSlides() {
     testing.assertContains($js, "function shrinkToFit()");
     testing.assertContains($js, "zoom > 0.6");
     testing.assertContains($js, "document.fonts.ready.then(shrinkToFit)");
+}
+
+/** The stem outruns the longest q-run after `cantripcode`, in one pass. */
+func testThePlaceholderStemIsFoundInOnePass() {
+    testing.assertEqual(
+        placeholderPrefix("cantripcodeqqq x cantripcodeq cantripcode"),
+        "cantripcodeqqqq");
+    testing.assertEqual(placeholderPrefix("cantripcodeqaqq"), "cantripcodeqq");
+    # Rebuilding the stem one `q` at a time scanned the source once per `q`:
+    # this took about half a minute. Now it is one split.
+    def huge as string init "cantripcode" + strings.replicate("q", 400000);
+    def started as int init time.unixMilliseconds(time.now());
+    testing.assertEqual(len(placeholderPrefix($huge)), len($huge) + 1);
+    testing.assertTrue(time.unixMilliseconds(time.now()) - $started < 5000);
+}
+
+/** Only an opener and a closer with plain text between become a key cap. */
+func testOnlyMatchedKeyCapsAreRestored() {
+    testing.assertEqual(unescapeKbd("&lt;kbd&gt;a"), "&lt;kbd&gt;a");
+    testing.assertEqual(unescapeKbd("a&lt;/kbd&gt;"), "a&lt;/kbd&gt;");
+    testing.assertEqual(
+        unescapeKbd("&lt;kbd&gt;a &lt;kbd&gt;b&lt;/kbd&gt;"),
+        "&lt;kbd&gt;a <kbd>b</kbd>");
+    testing.assertEqual(
+        unescapeKbd("&lt;kbd&gt;a</p><p>b&lt;/kbd&gt;"),
+        "&lt;kbd&gt;a</p><p>b&lt;/kbd&gt;");
+    testing.assertEqual(
+        unescapeKbd("&lt;kbd&gt;Ctrl&lt;/kbd&gt;+&lt;kbd&gt;C&lt;/kbd&gt;&lt;/kbd&gt;"),
+        "<kbd>Ctrl</kbd>+<kbd>C</kbd>&lt;/kbd&gt;");
+    def page as string init body(slides.parse("Press <kbd>s and go on.\n").slides[0], defaults());
+    testing.assertFalse(strings.contains($page, "<kbd>"));
+}
+
+/** The class strings `renderWith` hands the PDF are the slideshow's own runs. */
+func testRenderWithHandsBackTheClasses() {
+    def deck as slides.Deck init slides.parse(
+        "# A\n\n```js\nlet x;\n```\n\n---\n\n```\nplain\n```\n");
+    def got as Rendered init renderWith($deck, defaults());
+    testing.assertEqual($got.html, render($deck, defaults()));
+    testing.assertEqual(maps.keys($got.classes), [highlight.runsKey("let x;", "js")]);
+    def key as string init highlight.runsKey("let x;", "js");
+    testing.assertEqual(
+        highlight.runsOf("let x;", $got.classes[$key]),
+        highlight.tokens("let x;", "js"));
 }

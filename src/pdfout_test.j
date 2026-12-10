@@ -14,6 +14,7 @@ use maps;
 use convert;
 use regex;
 use encoding;
+use time;
 
 /**
  * A three-slide deck with notes, an image, and a code block.
@@ -730,7 +731,12 @@ func testPaintCodeMismatchStaysPlain() {
     $pg = pdf.text($pg, 10, 100, "Courier", $lay.bodySize, "other text");
     def doc as pdf.Document init pdf.addPage(pdf.document(), $pg);
     def s as theme.Syntax init theme.printSyntax(theme.theme("plain", "light"));
-    def plan as Plan init Plan{blocks: paintPlan(markdown.parse("```js\nlet x;\n```\n"), $s, "?")};
+    def plan as Plan init Plan{
+        blocks: paintPlan(markdown.parse("```js\nlet x;\n```\n"), $s, "?"),
+        colours: $s,
+        unencodable: "?",
+        classes: {}
+    };
     def got as pdf.Document init paintCode($doc, $plan, $lay, $real);
     testing.assertContains($got.pages[0].content, "(other text) Tj");
     testing.assertFalse(strings.contains($got.pages[0].content, colourOp(CODE_MARK)));
@@ -788,7 +794,10 @@ func testPaintPage() {
     def lay as doctree.PdfOptions init doctree.pdfDefaults();
     def pen as Ink init ink($lay, doctree.rgb(240, 240, 240));
     def plan as Plan init Plan{
-        blocks: paintPlan(markdown.parse("```js\nlet a\nlet b\n```\n"), $s, "?")
+        blocks: paintPlan(markdown.parse("```js\nlet a\nlet b\n```\n"), $s, "?"),
+        colours: $s,
+        unencodable: "?",
+        classes: {}
     };
     def blank as pdf.Page init pdf.page(9, 9);
     def run as string init pdf.text($blank, 1, 2, "Courier", $lay.bodySize, "let a").content;
@@ -802,7 +811,8 @@ func testPaintPage() {
         block: 0,
         line: 0,
         at: 0,
-        slanted: false
+        slanted: false,
+        lines: []
     };
     def got as PagePaint init paintPage($src, $plan, $pen, $start);
     testing.assertEqual(
@@ -812,6 +822,15 @@ func testPaintPage() {
     testing.assertTrue($got.cursor.active);
     testing.assertEqual($got.cursor.line, 1);
     testing.assertEqual($got.cursor.next, 1);
+    # The layout's own plan carries the source, and a block is coloured when
+    # its panel is reached, from the slideshow's class string when given one.
+    def lazy as Plan init $plan;
+    $lazy.blocks = blocksOf(markdown.parse("```js\nlet a\nlet b\n```\n"));
+    testing.assertEqual(len($lazy.blocks[0].lines), 0);
+    testing.assertEqual(paintPage($src, $lazy, $pen, $start).lines, $got.lines);
+    def code as string init "let a\nlet b";
+    $lazy.classes = {highlight.runsKey($code, "js"): strings.replicate("a", len($code))};
+    testing.assertFalse(lists.contains(paintPage($src, $lazy, $pen, $start).lines, "(let) Tj"));
 }
 
 /** A slide's number sits under its right edge, not at the left margin with the footer. */
@@ -903,4 +922,57 @@ func testHandoutWithPrintsTheNotes() {
     testing.assertContains($got.pages[0].content, "Third slide notes.");
     testing.assertFalse(strings.contains($plain.pages[0].content, "Say hello"));
     testing.assertTrue(HANDOUT_NOTE_LEADING > HANDOUT_NOTE_SIZE);
+}
+
+/**
+ * A word wider than the notes column is cut into pieces as long as fit, found
+ * by doubling and halving: a 4,000-character word took minutes when each cut
+ * was found one character at a time.
+ */
+func testALongWordIsCutQuickly() {
+    def word as string init strings.replicate("abcdefghij", 400);
+    def started as int init time.unixMilliseconds(time.now());
+    def lines as list of string init wrapped($word, 120.0, 1000);
+    testing.assertTrue(time.unixMilliseconds(time.now()) - $started < 5000);
+    testing.assertEqual(strings.join($lines, ""), $word);
+    for (def k in 0..len($lines)) {
+        def width as float init pdf.measureText("Helvetica", HANDOUT_NOTE_SIZE, $lines[$k]);
+        testing.assertTrue($width <= 120.0);
+        if ($k < len($lines) - 1) {
+            # As long as fits: one more character would not.
+            def more as string init $lines[$k] + $lines[$k + 1][..1];
+            testing.assertTrue(pdf.measureText("Helvetica", HANDOUT_NOTE_SIZE, $more) > 120.0);
+        }
+    }
+    # Only a line past the room is made, however long the notes.
+    testing.assertEqual(len(wrapped($word, 120.0, 3)), 4);
+    def started2 as int init time.unixMilliseconds(time.now());
+    def cut as list of string init noteLayout(strings.replicate("x", 200000), 120.0, 60.0);
+    testing.assertTrue(time.unixMilliseconds(time.now()) - $started2 < 5000);
+    testing.assertTrue(strings.endsWith($cut[len($cut) - 1], "..."));
+}
+
+/** The most characters that fit, with what follows them. */
+func testFitCount() {
+    def m as Measure init Measure{font: "Courier", size: 10, room: 30.0, trim: false};
+    # Courier is 6 points a character at 10 points.
+    testing.assertEqual(fitCount(strings.chars("abcdefghij"), 0, "", $m), 5);
+    testing.assertEqual(fitCount(strings.chars("abcdefghij"), 7, "", $m), 3);
+    testing.assertEqual(fitCount(strings.chars("abcdefghij"), 0, "...", $m), 2);
+    testing.assertEqual(fitCount(strings.chars("abc"), 0, "......", $m), 0);
+    $m.trim = true;
+    testing.assertEqual(fitCount(strings.chars("ab      cd"), 0, "...", $m), 8);
+}
+
+/** A long title is shortened to the page with "...", in a few measurements. */
+func testALongTitleIsShortenedQuickly() {
+    def title as string init strings.replicate("A long title ", 5000);
+    def started as int init time.unixMilliseconds(time.now());
+    def got as string init fitTitle($title);
+    testing.assertTrue(time.unixMilliseconds(time.now()) - $started < 5000);
+    testing.assertTrue(strings.endsWith($got, "..."));
+    def room as int init HANDOUT_WIDTH - 2 * HANDOUT_MARGIN;
+    testing.assertTrue(pdf.measureText("Helvetica-Bold", HANDOUT_TITLE_SIZE, $got) <= $room);
+    testing.assertFalse(strings.contains($got, " ..."));
+    testing.assertEqual(fitTitle("Short"), "Short");
 }

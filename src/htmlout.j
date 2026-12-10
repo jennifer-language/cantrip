@@ -385,6 +385,24 @@ export func pickHighlight(deck as slides.Deck, opts as Options) as bool {
  * @return {string} the slide's inner HTML
  */
 export func body(slide as slides.Slide, opts as Options) as string {
+    return bodyPart($slide, $opts).html;
+}
+
+/**
+ * Rendered HTML, and how its code blocks were split into runs.
+ * @field html {string} the HTML
+ * @field classes {map of string to string} each highlighted block's class
+ *     string (`highlight.classesOf`) by `highlight.runsKey`, empty when
+ *     nothing was highlighted; the PDF of the same build takes them
+ *     (`pdfout.Options.classes`) rather than tokenise each block again
+ */
+export def struct Rendered {
+    html as string,
+    classes as map of string to string
+};
+
+# bodyPart is `body`, with the class strings of the slide's code blocks.
+func bodyPart(slide as slides.Slide, opts as Options) {
     def tree as doctree.Node init markdown.parse($slide.body);
     def maths as list of string init [];
     if (mathml.holds($tree)) {
@@ -392,15 +410,16 @@ export func body(slide as slides.Slide, opts as Options) as string {
         $tree = $taken.node;
         $maths = $taken.taken;
     }
-    def out as string init "";
+    def out as Rendered init Rendered{html: "", classes: {}};
     if ($opts.highlight) {
-        $out = highlightedTree($tree, $slide.body, $opts.rawHtml);
+        $out = highlightedRuns($tree, $slide.body, $opts.rawHtml);
     } else {
         def options as doctree.HtmlOptions;
         $options.allowRawHtml = $opts.rawHtml;
-        $out = doctree.renderHtml($tree, $options);
+        $out.html = doctree.renderHtml($tree, $options);
     }
-    return embed(withMaths(keyCaps($out), $maths), $opts.embedded);
+    $out.html = embed(withMaths(keyCaps($out.html), $maths), $opts.embedded);
+    return $out;
 }
 
 /**
@@ -485,6 +504,12 @@ export func highlighted(md as string, rawHtml as bool) as string {
  * @return {string} the rendered HTML
  */
 export func highlightedTree(tree as doctree.Node, md as string, rawHtml as bool) as string {
+    return highlightedRuns($tree, $md, $rawHtml).html;
+}
+
+# highlightedRuns is `highlightedTree`, with each block's class string.
+func highlightedRuns(tree as doctree.Node, md as string, rawHtml as bool) {
+    def classes as map of string to string init {};
     def prefix as string init placeholderPrefix($md);
     def marked as Marked init markCode($tree, $prefix, 0);
     # A zero value, as `markdown.toHtmlWith` builds it: a literal of another
@@ -494,26 +519,35 @@ export func highlightedTree(tree as doctree.Node, md as string, rawHtml as bool)
     def out as string init doctree.renderHtml($marked.node, $options);
     for (def k in 0..len($marked.codes)) {
         def c as CodeBlock init $marked.codes[$k];
+        def runs as list of highlight.Token init highlight.tokens($c.text, $c.lang);
+        $classes[highlight.runsKey($c.text, $c.lang)] = highlight.classesOf($runs);
         $out = strings.replace(
             $out,
             ">" + placeholder($prefix, $k) + "</code>",
-            ">" + highlight.toHtml($c.text, $c.lang) + "</code>");
+            ">" + highlight.runsHtml($runs) + "</code>");
     }
-    return $out;
+    return Rendered{html: $out, classes: $classes};
 }
 
 /**
  * A placeholder stem that occurs nowhere in the source, so no text of the
- * deck can be taken for a placeholder.
+ * deck can be taken for a placeholder: `cantripcode`, then one `q` more than
+ * the longest run of `q` that follows `cantripcode` anywhere in the source,
+ * found in one pass.
  * @param md {string} the Markdown source
  * @return {string} letters only
  */
 export func placeholderPrefix(md as string) as string {
-    def prefix as string init "cantripcode";
-    while (strings.contains($md, $prefix)) {
-        $prefix = $prefix + "q";
+    def stem as string init "cantripcode";
+    def parts as list of string init strings.split($md, $stem);
+    def most as int init -1;
+    for (def k in 1..len($parts)) {
+        def run as int init len($parts[$k]) - len(strings.trimLeftSet($parts[$k], "q"));
+        if ($run > $most) {
+            $most = $run;
+        }
     }
-    return $prefix;
+    return $stem + strings.replicate("q", $most + 1);
 }
 
 /**
@@ -588,13 +622,29 @@ export func keyCaps(html as string) as string {
 }
 
 /**
- * Turn escaped `<kbd>` and `</kbd>` tags back into markup.
+ * Turn escaped `<kbd>` and `</kbd>` tags back into markup, a pair at a time:
+ * an opener, then text holding no tag and no other opener, then a closer.
+ * Anything else, an opener without a closer, a closer without an opener, a
+ * pair with markup between, stays escaped, so the page never gets an unclosed
+ * or misnested `<kbd>`.
  * @param text {string} HTML known to hold no code element
- * @return {string} the text with its escaped key-cap tags restored
+ * @return {string} the text with its escaped key-cap pairs restored
  */
 export func unescapeKbd(text as string) as string {
-    def out as string init strings.replace($text, "&lt;kbd&gt;", "<kbd>");
-    return strings.replace($out, "&lt;/kbd&gt;", "</kbd>");
+    def open as string init "&lt;kbd&gt;";
+    def close as string init "&lt;/kbd&gt;";
+    def parts as list of string init strings.split($text, $open);
+    def out as list of string init [$parts[0]];
+    for (def k in 1..len($parts)) {
+        def piece as string init $parts[$k];
+        def stop as int init strings.indexOf($piece, $close);
+        if ($stop < 0 or strings.contains($piece[..$stop], "<")) {
+            $out[] = $open + $piece;
+            continue;
+        }
+        $out[] = "<kbd>" + $piece[..$stop] + "</kbd>" + $piece[$stop + len($close)..];
+    }
+    return strings.join($out, "");
 }
 
 /**
@@ -621,11 +671,17 @@ export func sectionIn(
     total as int,
     opts as Options,
     words as locale.Words) as string {
+    return sectionPart($slide, $total, $opts, $words).html;
+}
+
+# sectionPart is `sectionIn`, with the class strings of the slide's code blocks.
+func sectionPart(slide as slides.Slide, total as int, opts as Options, words as locale.Words) {
+    def inner as Rendered init bodyPart($slide, $opts);
     def out as string init "<section class=\"cantrip-slide\" id=\"cantrip-slide-" +
         convert.toString($slide.number) + "\" data-n=\"" +
         convert.toString($slide.number) + "\" aria-label=\"" +
         attrValue(labelIn($slide, $words)) + "\">";
-    $out = $out + body($slide, $opts);
+    $out = $out + $inner.html;
     if (strings.trim($opts.footer) != "") {
         $out = $out + "<div class=\"cantrip-slide-footer\">" + html.escape($opts.footer) + "</div>";
     }
@@ -643,7 +699,7 @@ export func sectionIn(
             keyCaps(markdown.toHtmlWith($slide.notes, markdown.HtmlOptions{allowRawHtml: false})) +
             "</div>";
     }
-    return $out + "</section>";
+    return Rendered{html: $out + "</section>", classes: $inner.classes};
 }
 
 /**
@@ -851,6 +907,20 @@ export func touchBarIn(withNotes as bool, words as locale.Words) as string {
  * @throws {Error} kind "highlight" when the deck's `highlight:` is not true or false
  */
 export func render(deck as slides.Deck, opts as Options) as string {
+    return renderWith($deck, $opts).html;
+}
+
+/**
+ * `render`, also handing back how each highlighted code block was split into
+ * runs, for the PDF of the same build (`pdfout.Options.classes`).
+ * @param deck {slides.Deck} the deck to render
+ * @param opts {Options} how to render it
+ * @return {Rendered} the whole HTML document, and the class strings
+ * @throws {Error} kind "theme" when the theme or ratio name is unknown
+ * @throws {Error} kind "start" for a bad start setting
+ * @throws {Error} kind "highlight" when the deck's `highlight:` is not true or false
+ */
+export func renderWith(deck as slides.Deck, opts as Options) as Rendered {
     def name as string init themeName($deck, $opts);
     def mode as string init pickMode($deck, $opts);
     def s as theme.Stage init pickStage($deck, $opts);
@@ -869,8 +939,13 @@ export func render(deck as slides.Deck, opts as Options) as string {
     $parts[] = "<main id=\"cantrip-deck\" data-w=\"" + convert.toString($s.width) + "\" data-h=\"" +
         convert.toString($s.height) + "\" data-transition=\"" + $motion + "\"" +
         startAttributes($start) + ">";
+    def classes as map of string to string init {};
     for (def slide in $deck.slides) {
-        $parts[] = sectionIn($slide, $total, $options, $words);
+        def one as Rendered init sectionPart($slide, $total, $options, $words);
+        $parts[] = $one.html;
+        for (def key in $one.classes) {
+            $classes[$key] = $one.classes[$key];
+        }
     }
     $parts[] = "</main>";
     $parts[] = overview($deck);
@@ -887,7 +962,7 @@ export func render(deck as slides.Deck, opts as Options) as string {
     $parts[] = helpPanelIn($words);
     $parts[] = "<script>" + script() + "</script>";
     $parts[] = "</body></html>";
-    return strings.join($parts, "\n") + "\n";
+    return Rendered{html: strings.join($parts, "\n") + "\n", classes: $classes};
 }
 
 /**
@@ -955,7 +1030,11 @@ export func script() as string {
     // when the viewer acts; without storage the page simply starts as built.
     var stateKey = "cantrip:" + location.pathname;
     var kept = {};
-    try { kept = JSON.parse(window.sessionStorage.getItem(stateKey) || "{}") || {}; } catch (err) { kept = {}; }
+    try {
+        kept = JSON.parse(window.sessionStorage.getItem(stateKey) || "{}") || {};
+    } catch (err) {
+        kept = {};
+    }
     // The mode the page was built with, unless ?mode=light|dark|auto asks for
     // another; m switches it. Both palettes are in the stylesheet, and "auto"
     // follows the system setting until m picks one.
@@ -1274,7 +1353,8 @@ export func script() as string {
     // mouse (a ChromeOS tablet, a touch laptop); where the browser reports no
     // finger at all, the first touch brings it in.
     function useTouch() { if (bar) { bar.classList.add("cantrip-touch"); } }
-    if (window.matchMedia && window.matchMedia("(pointer: coarse), (any-pointer: coarse)").matches) {
+    var touchQuery = "(pointer: coarse), (any-pointer: coarse)";
+    if (window.matchMedia && window.matchMedia(touchQuery).matches) {
         useTouch();
     }
     document.addEventListener("touchstart", useTouch, { passive: true, once: true });
@@ -1404,7 +1484,8 @@ export func errorPage(message as string) as string {
     return '<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>cantrip: the deck does not build</title>
 <style>body { font: 16px/1.5 sans-serif; margin: 3em; color: #1a1a1a; background: #fff; }
-pre { white-space: pre-wrap; background: #f4f5f7; padding: 1em; border-left: 4px solid #c0392b; }</style>
+pre { white-space: pre-wrap; background: #f4f5f7; padding: 1em;
+      border-left: 4px solid #c0392b; }</style>
 </head><body><h1>The deck does not build</h1><pre>' + html.escape($message) +
         '</pre><p>Fix the deck and save; this page reloads.</p></body></html>
 ';

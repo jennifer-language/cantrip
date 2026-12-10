@@ -28,6 +28,8 @@
 
 use strings;
 use lists;
+use maps;
+use convert;
 
 import "html.j" as html;
 
@@ -940,14 +942,18 @@ export func languages() as list of Lang {
 export func language(tag as string) as Lang {
     def want as string init strings.lower(strings.trim($tag));
     if ($want != "") {
-        for (def l in languages()) {
-            if (lists.contains($l.aliases, $want)) {
-                return $l;
+        for (def k in 0..len(TABLES)) {
+            if (lists.contains(TABLES[$k].aliases, $want)) {
+                return TABLES[$k];
             }
         }
     }
     return blank("", []);
 }
+
+# The rule tables, built once: `language` is asked for every code block, and
+# building all fourteen tables each time cost more than looking one up.
+def const TABLES as list of Lang init languages();
 
 /**
  * Whether a fenced block's language tag is one this highlighter colours.
@@ -1484,8 +1490,122 @@ export func tokens(code as string, tag as string) as list of Token {
  * @return {string} the escaped, highlighted HTML
  */
 export func toHtml(code as string, tag as string) as string {
+    return runsHtml(tokens($code, $tag));
+}
+
+/**
+ * Every class a run can carry, "" (plain text) first: the alphabet of a
+ * class string (`classesOf`).
+ */
+export def const CLASSES as list of string init [
+    "",
+    "attr",
+    "built_in",
+    "comment",
+    "keyword",
+    "literal",
+    "meta",
+    "name",
+    "number",
+    "section",
+    "string",
+    "symbol",
+    "title",
+    "type",
+    "variable"
+];
+
+/**
+ * The key a block's class string is kept under in a map shared between
+ * renderers.
+ * @param code {string} the source of one code block
+ * @param tag {string} the fence's language tag
+ * @return {string} the key
+ */
+export func runsKey(code as string, tag as string) as string {
+    return $tag + "\n" + $code;
+}
+
+/**
+ * Runs as a class string: one character per character of the block, naming
+ * its class by its place in `CLASSES` (`a` for plain text, `b` for `attr`,
+ * ...). It is how one renderer hands its tokenisation to another: a string
+ * the size of the block, rather than a list of runs.
+ * @param runs {list of Token} the runs of one code block
+ * @return {string} the class string
+ * @throws {Error} kind "highlight" for a class not in `CLASSES`
+ */
+export func classesOf(runs as list of Token) as string {
     def parts as list of string init [];
-    for (def t in tokens($code, $tag)) {
+    for (def t in $runs) {
+        def at as int init lists.indexOf(CLASSES, $t.cls);
+        if ($at < 0) {
+            throw Error{
+                kind: "highlight",
+                message: "no class letter for \"" + $t.cls + "\"",
+                file: "",
+                line: 0,
+                col: 0
+            };
+        }
+        $parts[] = strings.replicate(convert.fromCodepoint(97 + $at), len($t.text));
+    }
+    return strings.join($parts, "");
+}
+
+/**
+ * The runs a class string stands for, over the block it was made from:
+ * `runsOf(code, classesOf(tokens(code, tag)))` is `tokens(code, tag)`.
+ * @param code {string} the source of one code block
+ * @param classes {string} its class string
+ * @return {list of Token} the runs
+ */
+export func runsOf(code as string, classes as string) as list of Token {
+    def out as list of Token init [];
+    def cs as list of string init strings.chars($code);
+    def ks as list of string init strings.chars($classes);
+    def start as int init 0;
+    for (def i in 1..len($cs) + 1) {
+        if ($i < len($cs) and $ks[$i] == $ks[$start]) {
+            continue;
+        }
+        $out[] = Token{
+            cls: CLASSES[convert.toCodepoint($ks[$start]) - 97],
+            text: strings.join($cs[$start..$i], "")
+        };
+        $start = $i;
+    }
+    return $out;
+}
+
+/**
+ * A block's runs, from `done` when a renderer already split it (`runsKey`,
+ * `classesOf`), else split here: the HTML and the PDF of one build tokenise
+ * each block once.
+ * @param done {map of string to string} class strings by `runsKey`
+ * @param code {string} the source of one code block
+ * @param tag {string} the fence's language tag
+ * @return {list of Token} the runs, as `tokens` returns them
+ */
+export func tokensIn(
+    done as map of string to string,
+    code as string,
+    tag as string) as list of Token {
+    def key as string init runsKey($code, $tag);
+    if (maps.has($done, $key)) {
+        return runsOf($code, $done[$key]);
+    }
+    return tokens($code, $tag);
+}
+
+/**
+ * Runs as HTML with highlight.js class names, escaped as `toHtml` escapes them.
+ * @param runs {list of Token} the runs of one code block
+ * @return {string} the escaped, highlighted HTML
+ */
+export func runsHtml(runs as list of Token) as string {
+    def parts as list of string init [];
+    for (def t in $runs) {
         if ($t.cls == "") {
             $parts[] = html.escape($t.text);
         } else {

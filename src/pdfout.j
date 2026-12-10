@@ -80,6 +80,10 @@ export def const CODE_MARK as string init "#010203";
  * @field highlight {bool} colour code blocks in a language `highlight` knows;
  *     the deck's `highlight: false` turns it off too
  * @field images {map of string to pdf.Image} pictures, keyed by source URL
+ * @field classes {map of string to string} how the slideshow of the same
+ *     build split its code blocks into runs: class strings by
+ *     `highlight.runsKey` (`htmlout.Rendered.classes`), so each block is
+ *     tokenised once; a block not in it is tokenised here
  */
 export def struct Options {
     theme as string,
@@ -90,7 +94,8 @@ export def struct Options {
     credit as bool,
     bookmarks as int,
     highlight as bool,
-    images as map of string to pdf.Image
+    images as map of string to pdf.Image,
+    classes as map of string to string
 };
 
 /**
@@ -111,7 +116,8 @@ export func defaults() as Options {
         credit: false,
         bookmarks: 2,
         highlight: true,
-        images: {}
+        images: {},
+        classes: {}
     };
 }
 
@@ -406,94 +412,20 @@ export func handoutWith(
     def withNotes as bool init convert.toFloat(HANDOUT_WIDTH - HANDOUT_MARGIN) -
         $notesX >=
         convert.toFloat(HANDOUT_NOTES_MIN);
+    def g as Slots init Slots{
+        scale: $scale,
+        x: $x,
+        w: $w,
+        h: $h,
+        top: $top,
+        notesX: $notesX,
+        withNotes: $withNotes,
+        heading: $heading
+    };
     def pages as list of pdf.Page init [];
-    def total as int init len($doc.pages);
-    def sheets as int init ($total + HANDOUT_PER_PAGE - 1) // HANDOUT_PER_PAGE;
+    def sheets as int init (len($doc.pages) + HANDOUT_PER_PAGE - 1) // HANDOUT_PER_PAGE;
     for (def n in 0..$sheets) {
-        def sheet as pdf.Page init pdf.page(HANDOUT_WIDTH, HANDOUT_HEIGHT);
-        def body as string init "";
-        def fonts as list of string init [];
-        def glyphs as list of pdf.GlyphUse init [];
-        def links as list of pdf.LinkAnnot init [];
-        def written as list of NoteLine init [];
-        def count as int init 0;
-        for (def k in 0..HANDOUT_PER_PAGE) {
-            def i as int init $n * HANDOUT_PER_PAGE + $k;
-            if ($i >= $total) {
-                break;
-            }
-            $count = $count + 1;
-            def pg as pdf.Page init $doc.pages[$i];
-            def y as float init slotY($k, $h, $top);
-            $body = $body + "q\n" + num($scale) + " 0 0 " + num($scale) + " " + num($x) + " " +
-                num($y) + " cm\n0 0 " + convert.toString($s.pageWidth) + " " +
-                convert.toString($s.pageHeight) + " re W n\n" + $pg.content + "\nQ\n";
-            $body = $body + "q 0.5 w 0.6 0.6 0.6 RG " + num($x) + " " + num($y) + " " + num($w) +
-                " " + num($h) + " re S Q\n";
-            if ($withNotes) {
-                def col as Column init noteColumn(noteAt($notes, $i), $notesX, $y, $h);
-                $body = $body + $col.ops;
-                $written = lists.concat($written, $col.lines);
-            }
-            for (def f in $pg.fonts) {
-                if (not lists.contains($fonts, $f)) {
-                    $fonts[] = $f;
-                }
-            }
-            for (def g in $pg.glyphUses) {
-                $glyphs[] = $g;
-            }
-            for (def a in $pg.annots) {
-                $links[] = pdf.LinkAnnot{
-                    x: place($x, $a.x, $scale),
-                    y: place($y, $a.y, $scale),
-                    width: place(0.0, $a.width, $scale),
-                    height: place(0.0, $a.height, $scale),
-                    uri: $a.uri
-                };
-            }
-        }
-        $sheet.content = $body;
-        $sheet.fonts = $fonts;
-        $sheet.glyphUses = $glyphs;
-        $sheet.annots = $links;
-        if ($heading != "") {
-            $sheet = pdf.color($sheet, 40, 40, 40);
-            $sheet = pdf.text(
-                $sheet,
-                HANDOUT_MARGIN,
-                HANDOUT_HEIGHT - HANDOUT_MARGIN - HANDOUT_TITLE_SIZE,
-                "Helvetica-Bold",
-                HANDOUT_TITLE_SIZE,
-                $heading);
-        }
-        if (len($written) > 0) {
-            $sheet = pdf.color($sheet, 50, 50, 50);
-            for (def line in $written) {
-                $sheet = pdf.text(
-                    $sheet,
-                    $line.x,
-                    $line.y,
-                    "Helvetica",
-                    HANDOUT_NOTE_SIZE,
-                    $line.text);
-            }
-        }
-        $sheet = pdf.color($sheet, 110, 110, 110);
-        # Each slide's number sits under its right edge, clear of the footer
-        # text that starts at the left margin under the last slide.
-        for (def k in 0..$count) {
-            def y as float init slotY($k, $h, $top);
-            def shown as string init convert.toString($n * HANDOUT_PER_PAGE + $k + 1);
-            $sheet = pdf.text(
-                $sheet,
-                convert.toInt(math.round($x + $w - pdf.measureText("Helvetica", 7, $shown))),
-                math.trunc($y) - 10,
-                "Helvetica",
-                7,
-                $shown);
-        }
-        $pages[] = $sheet;
+        $pages[] = sheetOf($doc, $n, $g, $s, $notes);
     }
     def marks as list of pdf.OutlineEntry init [];
     for (def m in $doc.outline) {
@@ -509,6 +441,115 @@ export func handoutWith(
     $out.footerOn = false;
     if ($label.left != "" or $label.right != "") {
         $out = pdf.setFooter($out, $label);
+    }
+    return $out;
+}
+
+# Where a handout page puts its slides: the scale and left edge they are drawn
+# at, their size, the top of the first, where the notes column starts and
+# whether there is one, and the title over the page ("" for none).
+def struct Slots {
+    scale as float,
+    x as float,
+    w as float,
+    h as float,
+    top as int,
+    notesX as float,
+    withNotes as bool,
+    heading as string
+};
+
+# sheetOf is handout page n: its slides, each with its frame and its notes
+# column, the title over them, and each slide's number under it.
+func sheetOf(doc as pdf.Document, n as int, g as Slots, s as theme.Stage, notes as list of string) {
+    def sheet as pdf.Page init pdf.page(HANDOUT_WIDTH, HANDOUT_HEIGHT);
+    def body as string init "";
+    def fonts as list of string init [];
+    def glyphs as list of pdf.GlyphUse init [];
+    def links as list of pdf.LinkAnnot init [];
+    def written as list of NoteLine init [];
+    def count as int init 0;
+    for (def k in 0..HANDOUT_PER_PAGE) {
+        def i as int init $n * HANDOUT_PER_PAGE + $k;
+        if ($i >= len($doc.pages)) {
+            break;
+        }
+        $count = $count + 1;
+        def pg as pdf.Page init $doc.pages[$i];
+        def y as float init slotY($k, $g.h, $g.top);
+        $body = $body + "q\n" + num($g.scale) + " 0 0 " + num($g.scale) + " " + num($g.x) + " " +
+            num($y) + " cm\n0 0 " + convert.toString($s.pageWidth) + " " +
+            convert.toString($s.pageHeight) + " re W n\n" + $pg.content + "\nQ\n";
+        $body = $body + "q 0.5 w 0.6 0.6 0.6 RG " + num($g.x) + " " + num($y) + " " + num($g.w) +
+            " " + num($g.h) + " re S Q\n";
+        if ($g.withNotes) {
+            def col as Column init noteColumn(noteAt($notes, $i), $g.notesX, $y, $g.h);
+            $body = $body + $col.ops;
+            $written = lists.concat($written, $col.lines);
+        }
+        $fonts = withFonts($fonts, $pg.fonts);
+        $glyphs = lists.concat($glyphs, $pg.glyphUses);
+        for (def a in $pg.annots) {
+            $links[] = pdf.LinkAnnot{
+                x: place($g.x, $a.x, $g.scale),
+                y: place($y, $a.y, $g.scale),
+                width: place(0.0, $a.width, $g.scale),
+                height: place(0.0, $a.height, $g.scale),
+                uri: $a.uri
+            };
+        }
+    }
+    $sheet.content = $body;
+    $sheet.fonts = $fonts;
+    $sheet.glyphUses = $glyphs;
+    $sheet.annots = $links;
+    return sheetText($sheet, $n, $count, $g, $written);
+}
+
+# withFonts is `fonts` with the fonts of `more` it does not name yet added.
+func withFonts(fonts as list of string, more as list of string) {
+    def out as list of string init $fonts;
+    for (def f in $more) {
+        if (not lists.contains($out, $f)) {
+            $out[] = $f;
+        }
+    }
+    return $out;
+}
+
+# sheetText draws the text of handout page n over its slides: the title, the
+# lines of notes, and each of its `count` slides' numbers.
+func sheetText(sheet as pdf.Page, n as int, count as int, g as Slots, written as list of NoteLine) {
+    def out as pdf.Page init $sheet;
+    if ($g.heading != "") {
+        $out = pdf.color($out, 40, 40, 40);
+        $out = pdf.text(
+            $out,
+            HANDOUT_MARGIN,
+            HANDOUT_HEIGHT - HANDOUT_MARGIN - HANDOUT_TITLE_SIZE,
+            "Helvetica-Bold",
+            HANDOUT_TITLE_SIZE,
+            $g.heading);
+    }
+    if (len($written) > 0) {
+        $out = pdf.color($out, 50, 50, 50);
+        for (def line in $written) {
+            $out = pdf.text($out, $line.x, $line.y, "Helvetica", HANDOUT_NOTE_SIZE, $line.text);
+        }
+    }
+    $out = pdf.color($out, 110, 110, 110);
+    # Each slide's number sits under its right edge, clear of the footer
+    # text that starts at the left margin under the last slide.
+    for (def k in 0..$count) {
+        def y as float init slotY($k, $g.h, $g.top);
+        def shown as string init convert.toString($n * HANDOUT_PER_PAGE + $k + 1);
+        $out = pdf.text(
+            $out,
+            convert.toInt(math.round($g.x + $g.w - pdf.measureText("Helvetica", 7, $shown))),
+            math.trunc($y) - 10,
+            "Helvetica",
+            7,
+            $shown);
     }
     return $out;
 }
@@ -580,10 +621,14 @@ export func noteLayout(notes as string, width as float, height as float) as list
     }
     def all as list of string init [];
     for (def para in paragraphs(pdf.toWinAnsi($notes, "?"))) {
+        if (len($all) > $room) {
+            break;
+        }
         if (len($all) > 0) {
             $all[] = "";
         }
-        for (def line in wrapped($para, $width)) {
+        # One line past the room is enough to know the notes are cut.
+        for (def line in wrapped($para, $width, $room)) {
             $all[] = $line;
         }
     }
@@ -591,11 +636,14 @@ export func noteLayout(notes as string, width as float, height as float) as list
         return $all;
     }
     $out = $all[..$room];
-    def last as string init $out[$room - 1];
-    while ($last != "" and fits($last + "...", $width) == false) {
-        $last = $last[..len($last) - 1];
-    }
-    $out[$room - 1] = strings.trim($last) + "...";
+    def cs as list of string init strings.chars($out[$room - 1]);
+    def m as Measure init Measure{
+        font: "Helvetica",
+        size: HANDOUT_NOTE_SIZE,
+        room: $width,
+        trim: false
+    };
+    $out[$room - 1] = strings.trim(strings.join($cs[..fitCount($cs, 0, "...", $m)], "")) + "...";
     return $out;
 }
 
@@ -625,11 +673,29 @@ func fits(text as string, width as float) {
     return convert.toFloat(pdf.measureText("Helvetica", HANDOUT_NOTE_SIZE, $text)) <= $width;
 }
 
-# wrapped breaks one paragraph into lines no wider than width.
-func wrapped(para as string, width as float) {
+/**
+ * One paragraph of notes broken into lines no wider than `width` at
+ * `HANDOUT_NOTE_SIZE`. A word wider than the column is broken where it has to
+ * be, each piece as long as fits (`fitCount`), so a long word costs a few
+ * measurements per line rather than one per character.
+ * @param para {string} the paragraph, one line of text
+ * @param width {float} the column width, in points
+ * @param most {int} stop once more than this many lines are made
+ * @return {list of string} the lines, at most `most + 1` of them
+ */
+export func wrapped(para as string, width as float, most as int) as list of string {
     def out as list of string init [];
     def line as string init "";
+    def m as Measure init Measure{
+        font: "Helvetica",
+        size: HANDOUT_NOTE_SIZE,
+        room: $width,
+        trim: false
+    };
     for (def word in strings.split($para, " ")) {
+        if (len($out) > $most) {
+            return $out;
+        }
         if ($word == "") {
             continue;
         }
@@ -644,20 +710,94 @@ func wrapped(para as string, width as float) {
         if ($line != "") {
             $out[] = $line;
         }
-        $line = $word;
-        while (not fits($line, $width) and len($line) > 1) {
-            def cut as int init len($line) - 1;
-            while ($cut > 1 and not fits($line[..$cut], $width)) {
-                $cut = $cut - 1;
-            }
-            $out[] = $line[..$cut];
-            $line = $line[$cut..];
-        }
+        def pieces as list of string init brokenWord($word, $m, $most - len($out));
+        $line = $pieces[len($pieces) - 1];
+        $out = lists.concat($out, $pieces[..len($pieces) - 1]);
     }
-    if ($line != "") {
+    if ($line != "" and len($out) <= $most) {
         $out[] = $line;
     }
     return $out;
+}
+
+# brokenWord is a word wider than the column in pieces, each as long as fits,
+# then the rest, which fits or is one character: at most `most + 2` entries.
+func brokenWord(word as string, m as Measure, most as int) {
+    def out as list of string init [];
+    def cs as list of string init strings.chars($word);
+    def at as int init 0;
+    while (len($cs) - $at > 1 and len($out) <= $most) {
+        def k as int init fitCount($cs, $at, "", $m);
+        if ($k >= len($cs) - $at) {
+            break;
+        }
+        if ($k < 1) {
+            $k = 1;
+        }
+        $out[] = strings.join($cs[$at..$at + $k], "");
+        $at = $at + $k;
+    }
+    $out[] = strings.join($cs[$at..], "");
+    return $out;
+}
+
+/**
+ * How text is measured against the room it has.
+ * @field font {string} a standard-14 font name
+ * @field size {int} the size in points
+ * @field room {float} the width available, in points
+ * @field trim {bool} measure each prefix with its surrounding blanks trimmed
+ */
+export def struct Measure {
+    font as string,
+    size as int,
+    room as float,
+    trim as bool
+};
+
+/**
+ * The most characters of `chars`, from `from` on, that fit the room with
+ * `suffix` after them; 0 when none does. A longer prefix never measures
+ * narrower, so the count is found by doubling and then halving: a few dozen
+ * measurements however long the text, where shortening it one character at a
+ * time measured once per character.
+ * @param chars {list of string} the text, as characters
+ * @param from {int} where the prefix starts
+ * @param suffix {string} text that follows the prefix, such as "..."
+ * @param m {Measure} the font, size and room
+ * @return {int} how many characters fit
+ */
+export func fitCount(chars as list of string, from as int, suffix as string, m as Measure) as int {
+    def n as int init len($chars) - $from;
+    # `lo` characters fit; `hi` do not, or run past the end.
+    def lo as int init 0;
+    def step as int init 16;
+    while ($step <= $n and fitsPrefix($chars, $from, $step, $suffix, $m)) {
+        $lo = $step;
+        $step = $step * 2;
+    }
+    def hi as int init $step;
+    if ($hi > $n + 1) {
+        $hi = $n + 1;
+    }
+    while ($hi - $lo > 1) {
+        def mid as int init ($lo + $hi) // 2;
+        if (fitsPrefix($chars, $from, $mid, $suffix, $m)) {
+            $lo = $mid;
+        } else {
+            $hi = $mid;
+        }
+    }
+    return $lo;
+}
+
+# fitsPrefix says whether `k` characters from `from`, then `suffix`, fit.
+func fitsPrefix(chars as list of string, from as int, k as int, suffix as string, m as Measure) {
+    def text as string init strings.join($chars[$from..$from + $k], "");
+    if ($m.trim) {
+        $text = strings.trim($text);
+    }
+    return pdf.measureText($m.font, $m.size, $text + $suffix) <= $m.room;
 }
 
 # slotHeight is the height one slide may take on a handout page whose slides
@@ -701,12 +841,21 @@ func fitTitle(title as string) {
     if ($title == "" or pdf.measureText("Helvetica-Bold", HANDOUT_TITLE_SIZE, $title) <= $room) {
         return $title;
     }
-    def cut as string init $title;
-    while (len($cut) > 1 and
-        pdf.measureText("Helvetica-Bold", HANDOUT_TITLE_SIZE, $cut + "...") > $room) {
-        $cut = strings.trim($cut[..len($cut) - 1]);
+    def cs as list of string init strings.chars($title);
+    def keep as int init fitCount(
+        $cs,
+        0,
+        "...",
+        Measure{
+            font: "Helvetica-Bold",
+            size: HANDOUT_TITLE_SIZE,
+            room: convert.toFloat($room),
+            trim: true
+        });
+    if ($keep < 1) {
+        $keep = 1;
     }
-    return $cut + "...";
+    return strings.trim(strings.join($cs[..$keep], "")) + "...";
 }
 
 # num writes a non-negative coordinate with at most three decimals, the way a
@@ -804,21 +953,38 @@ export def struct PaintLine {
 
 /**
  * One code block's colouring, in the order the layout draws the blocks.
+ *
+ * `lines` holds a colour per character, which for a deck of code is many times
+ * the deck's size, so the layout's own plan leaves it empty and keeps the
+ * block's source instead: `paintCode` colours a block when it reaches its
+ * panel, and lets it go at the next.
  * @field coloured {bool} false for a block in no known language, left as laid out
- * @field lines {list of PaintLine} the block's lines
+ * @field lines {list of PaintLine} the block's lines, empty until they are needed
+ * @field lang {string} the fence's language tag
+ * @field text {string} the block's source
  */
 export def struct Painted {
     coloured as bool,
-    lines as list of PaintLine
+    lines as list of PaintLine,
+    lang as string,
+    text as string
 };
 
 /**
- * Every code block's colouring, in document order. A struct, so passing it
- * borrows the nested lists rather than copying them.
+ * Every code block's colouring, in document order, and what a block whose
+ * `lines` are empty is coloured with when its panel is reached. A struct, so
+ * passing it borrows the nested lists rather than copying them.
  * @field blocks {list of Painted} one entry per code block
+ * @field colours {theme.Syntax} the token colours to draw with
+ * @field unencodable {string} the layout's stand-in for an unencodable character
+ * @field classes {map of string to string} class strings the slideshow already
+ *     made (`Options.classes`)
  */
 export def struct Plan {
-    blocks as list of Painted
+    blocks as list of Painted,
+    colours as theme.Syntax,
+    unencodable as string,
+    classes as map of string to string
 };
 
 /**
@@ -838,13 +1004,27 @@ export func paintPlan(
     colours as theme.Syntax,
     unencodable as string) as list of Painted {
     def out as list of Painted init [];
-    for (def block in codeNodes($tree)) {
-        def p as Painted init Painted{coloured: false, lines: []};
-        if (highlight.handles($block.lang)) {
-            $p.coloured = true;
-            $p.lines = paintLines($block.text, $block.lang, $colours, $unencodable);
+    for (def p in blocksOf($tree)) {
+        def full as Painted init $p;
+        if ($p.coloured) {
+            $full.lines = paintLines($p.text, $p.lang, $colours, $unencodable);
         }
-        $out[] = $p;
+        $out[] = $full;
+    }
+    return $out;
+}
+
+# blocksOf is every code block below a node, in document order, with its
+# source and whether it is coloured, its lines left for `paintCode` to fill.
+func blocksOf(tree as doctree.Node) {
+    def out as list of Painted init [];
+    for (def block in codeNodes($tree)) {
+        $out[] = Painted{
+            coloured: highlight.handles($block.lang),
+            lines: [],
+            lang: $block.lang,
+            text: $block.text
+        };
     }
     return $out;
 }
@@ -880,9 +1060,14 @@ export func paintLines(
     lang as string,
     colours as theme.Syntax,
     unencodable as string) as list of PaintLine {
+    return paintRuns(highlight.tokens($text, $lang), $colours, $unencodable);
+}
+
+# paintRuns is `paintLines` over runs `highlight.tokens` already split.
+func paintRuns(runs as list of highlight.Token, colours as theme.Syntax, unencodable as string) {
     def ops as map of string to string init {};
     def lines as list of PaintLine init [PaintLine{chars: [], colours: [], italic: []}];
-    for (def t in highlight.tokens($text, $lang)) {
+    for (def t in $runs) {
         if (not maps.has($ops, $t.cls)) {
             $ops[$t.cls] = colourOp(theme.tokenColour($colours, $t.cls));
         }
@@ -984,6 +1169,7 @@ export def struct Ink {
  * @field line {int} the line of that block the next run continues
  * @field at {int} the character of that line the next run starts at
  * @field slanted {bool} whether the page being painted uses the oblique face
+ * @field lines {list of PaintLine} the lines of the block being read
  */
 export def struct Cursor {
     next as int,
@@ -991,7 +1177,8 @@ export def struct Cursor {
     block as int,
     line as int,
     at as int,
-    slanted as bool
+    slanted as bool,
+    lines as list of PaintLine
 };
 
 /**
@@ -1112,6 +1299,18 @@ func isMonoRun(src as list of string, i as int, pen as Ink) {
         strings.endsWith($src[$i + 3], ") Tj");
 }
 
+# linesOf is a block's lines: as the plan holds them, or coloured now from its
+# source, with the class string the slideshow made when there is one.
+func linesOf(p as Painted, plan as Plan) {
+    if (not $p.coloured or len($p.lines) > 0) {
+        return $p.lines;
+    }
+    return paintRuns(
+        highlight.tokensIn($plan.classes, $p.text, $p.lang),
+        $plan.colours,
+        $plan.unencodable);
+}
+
 /**
  * Start the next block at a code panel.
  * @param c {Cursor} where painting is
@@ -1123,7 +1322,8 @@ func enterPanel(c as Cursor, plan as Plan) {
     $out.active = false;
     if ($c.next < len($plan.blocks)) {
         $out.block = $c.next;
-        $out.active = $plan.blocks[$c.next].coloured and len($plan.blocks[$c.next].lines) > 0;
+        $out.lines = linesOf($plan.blocks[$c.next], $plan);
+        $out.active = $plan.blocks[$c.next].coloured and len($out.lines) > 0;
         $out.line = 0;
         $out.at = 0;
     }
@@ -1170,7 +1370,7 @@ export func paintPage(
             $i = $i + 1;
             continue;
         }
-        def pl as PaintLine init $plan.blocks[$c.block].lines[$c.line];
+        def pl as PaintLine init $c.lines[$c.line];
         def tj as string init $src[$i + 3];
         def k as int init runEnd($pl, $c.at, $tj[1..len($tj) - 4]);
         if ($k < 0) {
@@ -1190,7 +1390,7 @@ export func paintPage(
         if ($k >= len($pl.chars)) {
             $c.line = $c.line + 1;
             $c.at = 0;
-            $c.active = $c.line < len($plan.blocks[$c.block].lines);
+            $c.active = $c.line < len($c.lines);
         }
         $i = $i + 5;
     }
@@ -1227,7 +1427,15 @@ export func paintCode(
     lay as doctree.PdfOptions,
     real as doctree.Fill) as pdf.Document {
     def pen as Ink init ink($lay, $real);
-    def c as Cursor init Cursor{next: 0, active: false, block: 0, line: 0, at: 0, slanted: false};
+    def c as Cursor init Cursor{
+        next: 0,
+        active: false,
+        block: 0,
+        line: 0,
+        at: 0,
+        slanted: false,
+        lines: []
+    };
     def pages as list of pdf.Page init [];
     for (def pg in $doc.pages) {
         $c.slanted = false;
@@ -1338,11 +1546,13 @@ export func laidOutWith(
         def res as doctree.PdfResult init doctree.layoutPdf($tree, $lay);
         $laid = $res.doc;
         $missing = $res.missing;
-        def blocks as list of Painted init paintPlan(
-            $tree,
-            theme.printSyntax(pickTheme($deck, $opts)),
-            $lay.unencodable);
-        $laid = paintCode($laid, Plan{blocks: $blocks}, $lay, $real);
+        def plan as Plan init Plan{
+            blocks: blocksOf($tree),
+            colours: theme.printSyntax(pickTheme($deck, $opts)),
+            unencodable: $lay.unencodable,
+            classes: $opts.classes
+        };
+        $laid = paintCode($laid, $plan, $lay, $real);
     } else {
         def res as doctree.PdfResult init doctree.layoutPdf($tree, $lay);
         $laid = $res.doc;
