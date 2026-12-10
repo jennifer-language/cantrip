@@ -7,6 +7,11 @@
  *
  * This module owns the input format and nothing else. It does no I/O and
  * renders nothing, so both renderers and the test suite work on plain values.
+ *
+ * Malformed input is an error, kind "slides", with the source line in `line`
+ * where there is one: an unclosed front-matter block, a front-matter line that
+ * is not `name: value`, an unknown or repeated key, an unclosed code fence, and
+ * an unclosed speaker note.
  * @module slides
  * @author mplx <mplx@jennifer-lang.dev>
  * @license LGPL-3.0-only
@@ -14,6 +19,7 @@
 
 use strings;
 use maps;
+use lists;
 use convert;
 
 import "markdown.j" as markdown;
@@ -45,6 +51,31 @@ export def const KBD_CLOSE as string init "</kbd>";
 
 /** The byte-order mark some editors write at the start of a UTF-8 file. */
 export def const BOM as string init "\uFEFF";
+
+/**
+ * The front-matter keys a deck may set; any other is an error. Each is
+ * described in the format guide.
+ */
+export def const KEYS as list of string init [
+    "title",
+    "author",
+    "date",
+    "theme",
+    "mode",
+    "ratio",
+    "description",
+    "subject",
+    "keywords",
+    "transition",
+    "lang",
+    "notes",
+    "notes-place",
+    "notes-title",
+    "slide",
+    "overview",
+    "favicon",
+    "highlight"
+];
 
 /** The page-break comment the PDF renderer understands. */
 export def const PAGE_BREAK as string init "<!-- pagebreak -->";
@@ -89,11 +120,18 @@ export def struct Deck {
  * Source split into its front matter and the body below it.
  * @field meta {map of string to string} the parsed keys, empty when absent
  * @field body {string} everything after the closing fence
+ * @field line {int} the source line the body starts on, from 1
  */
 export def struct Split {
     meta as map of string to string,
-    body as string
+    body as string,
+    line as int
 };
+
+# formatError is a malformed-deck error at a source line, 0 for none.
+func formatError(line as int, message as string) {
+    return Error{kind: "slides", message: $message, file: "", line: $line, col: 0};
+}
 
 /**
  * Whether a line is a slide separator: three or more dashes, nothing else.
@@ -121,39 +159,52 @@ export func isSeparator(line as string) as bool {
  *
  * A front-matter block exists only when the very first line is the fence, so
  * a deck whose first slide happens to open with a thematic break is not
- * mistaken for one. Keys are `name: value` lines; a line without a colon, and
- * any comment line, is skipped. An unterminated block is treated as no front
- * matter at all, leaving the source untouched.
+ * mistaken for one, and it ends at the next fence. Inside it, each line is a
+ * `name: value` pair with a key from `KEYS`, a comment starting with `#`, or
+ * blank. Keys are matched case-insensitively, and each may be given once.
  * @param source {string} the whole Markdown source
  * @return {Split} the keys found and the remaining body
+ * @throws {Error} kind "slides" for a block with no closing fence, a line that
+ *     is not `name: value`, a key not in `KEYS`, or a key given twice
  */
 export func frontMatter(source as string) as Split {
-    def out as Split init Split{meta: {}, body: $source};
+    def out as Split init Split{meta: {}, body: $source, line: 1};
     def lines as list of string init strings.split($source, "\n");
     if (len($lines) == 0 or strings.trim($lines[0]) != FENCE) {
         return $out;
     }
-    def closed as bool init false;
     def at as int init 0;
     for (def i as int init 1; $i < len($lines); $i = $i + 1) {
         if (strings.trim($lines[$i]) == FENCE) {
-            $closed = true;
             $at = $i;
             break;
         }
-        def key as string init metaKey($lines[$i]);
-        if ($key != "") {
-            $out.meta[$key] = metaValue($lines[$i]);
+        def bare as string init strings.trim($lines[$i]);
+        if ($bare == "" or strings.startsWith($bare, "#")) {
+            continue;
         }
+        def key as string init metaKey($lines[$i]);
+        if ($key == "") {
+            throw formatError(
+                $i + 1,
+                "front matter wants `name: value` lines, got \"" + $bare + "\"");
+        }
+        if (not lists.contains(KEYS, $key)) {
+            throw formatError(
+                $i + 1,
+                "unknown front-matter key \"" + $key + "\"; the keys are " +
+                    strings.join(KEYS, ", "));
+        }
+        if (maps.has($out.meta, $key)) {
+            throw formatError($i + 1, "front-matter key \"" + $key + "\" is given twice");
+        }
+        $out.meta[$key] = metaValue($lines[$i]);
     }
-    if (not $closed) {
-        return Split{meta: {}, body: $source};
+    if ($at == 0) {
+        throw formatError(1, "the front matter opened here is never closed with a line of ---");
     }
-    def rest as list of string init [];
-    for (def i as int init $at + 1; $i < len($lines); $i = $i + 1) {
-        $rest[] = $lines[$i];
-    }
-    $out.body = strings.join($rest, "\n");
+    $out.body = strings.join($lines[$at + 1..], "\n");
+    $out.line = $at + 2;
     return $out;
 }
 
@@ -273,15 +324,33 @@ export func closesFenceLine(line as string, fence as string) as bool {
  *
  * A separator inside a fenced code block is content, not a separator - a
  * slide that shows front matter or a YAML snippet would otherwise be torn in
- * half by its own example.
+ * half by its own example. A fence that is never closed is an error, since it
+ * would swallow every slide after it.
  * @param body {string} the source below any front matter
  * @return {list of string} each slide's Markdown, in order
+ * @throws {Error} kind "slides" for a code fence that is never closed
  */
 export func chunks(body as string) as list of string {
+    return chunksAt($body, 1);
+}
+
+/**
+ * `chunks` for a body that starts on source line `first`, which an error for
+ * an unclosed fence counts from.
+ * @param body {string} the source below any front matter
+ * @param first {int} the source line the body starts on, from 1
+ * @return {list of string} each slide's Markdown, in order
+ * @throws {Error} kind "slides" for a code fence that is never closed, at the
+ *     line that opened it
+ */
+export func chunksAt(body as string, first as int) as list of string {
     def out as list of string init [];
     def current as list of string init [];
     def fence as string init "";
+    def opened as int init 0;
+    def n as int init $first - 1;
     for (def line in strings.split($body, "\n")) {
+        $n = $n + 1;
         def marker as string init fenceOf($line);
         if ($fence != "") {
             if (closesFenceLine($line, $fence)) {
@@ -292,6 +361,7 @@ export func chunks(body as string) as list of string {
         }
         if ($marker != "") {
             $fence = $marker;
+            $opened = $n;
             $current[] = $line;
             continue;
         }
@@ -304,6 +374,9 @@ export func chunks(body as string) as list of string {
             $out[] = $joined;
         }
         $current = [];
+    }
+    if ($fence != "") {
+        throw formatError($opened, "the code fence " + $fence + " opened here is never closed");
     }
     def last as string init strings.trim(strings.join($current, "\n"));
     if ($last != "") {
@@ -348,31 +421,28 @@ export func noteStart(line as string, from as int) as int {
  * Pull every `<!-- notes: ... -->` comment out of a slide's Markdown.
  *
  * A note may span lines. Several notes on one slide are joined by a blank
- * line, in source order. An unterminated opener is left in the body, on the
- * grounds that discarding the rest of a slide is the worse failure.
+ * line, in source order. An opener with no `-->` after it is an error.
  *
  * The opener is only recognised in prose: inside a fenced code block or an
  * inline code span it is content, so a slide can show the notes syntax as
  * an example without the example being lifted out as a note.
  * @param source {string} one slide's Markdown
  * @return {Slide} a slide carrying the cleaned body and the notes
+ * @throws {Error} kind "slides" for a note that is never closed
  */
 export func takeNotes(source as string) as Slide {
     def kept as list of string init [];
     def found as list of string init [];
     def fence as string init "";
-    # While a note is open: the text before its opener, its source lines kept
-    # verbatim (restored if it never closes), and its text so far.
+    # While a note is open: the text before its opener, and its text so far.
     def open as bool init false;
     def pre as string init "";
-    def raw as list of string init [];
     def noteLines as list of string init [];
     for (def line in strings.split($source, "\n")) {
         def rest as string init $line;
         if ($open) {
             def stop as int init strings.indexOf($rest, NOTE_CLOSE);
             if ($stop < 0) {
-                $raw[] = $rest;
                 $noteLines[] = $rest;
                 continue;
             }
@@ -381,7 +451,6 @@ export func takeNotes(source as string) as Slide {
             $rest = $pre + $rest[$stop + len(NOTE_CLOSE)..len($rest)];
             $open = false;
             $pre = "";
-            $raw = [];
             $noteLines = [];
         } elseif ($fence != "") {
             if (closesFenceLine($rest, $fence)) {
@@ -413,13 +482,10 @@ export func takeNotes(source as string) as Slide {
         }
         $open = true;
         $pre = $rest[..$start];
-        $raw = [$rest];
         $noteLines = [$rest[$start + len(NOTE_OPEN)..len($rest)]];
     }
     if ($open) {
-        for (def line in $raw) {
-            $kept[] = $line;
-        }
+        throw formatError(0, "a speaker note " + NOTE_OPEN + " is never closed with " + NOTE_CLOSE);
     }
     def body as string init strings.join($kept, "\n");
     def clean as list of string init [];
@@ -559,6 +625,8 @@ export func heading(body as string) as Slide {
  * left in place it would hide the front-matter fence on line 1.
  * @param source {string} the whole Markdown source
  * @return {Deck} the parsed deck, possibly with no slides
+ * @throws {Error} kind "slides" for malformed front matter, an unclosed code
+ *     fence (with its line), or an unclosed speaker note (naming the slide)
  */
 export func parse(source as string) as Deck {
     def split as Split init frontMatter(withoutBom($source));
@@ -575,9 +643,9 @@ export func parse(source as string) as Deck {
     # field chain, and re-assigning the field each pass would copy the list.
     def collected as list of Slide init [];
     def n as int init 0;
-    for (def chunk in chunks($split.body)) {
+    for (def chunk in chunksAt($split.body, $split.line)) {
         $n = $n + 1;
-        def taken as Slide init takeNotes($chunk);
+        def taken as Slide init notesOf($chunk, $n);
         def head as Slide init heading($taken.body);
         $collected[] = Slide{
             number: $n,
@@ -594,6 +662,47 @@ export func parse(source as string) as Deck {
     return $deck;
 }
 
+# notesOf is `takeNotes` for slide n, an unclosed note reported against it.
+func notesOf(chunk as string, n as int) {
+    try {
+        return takeNotes($chunk);
+    } catch (e) {
+        if ($e.kind != "slides") {
+            throw $e;
+        }
+        throw formatError(0, "slide " + convert.toString($n) + ": " + $e.message);
+    }
+    return Slide{number: 0, title: "", level: 0, body: "", notes: ""};
+}
+
+/**
+ * A deck's front matter and title without parsing every slide: what a
+ * preprocessor's request says about the deck. The title is the front
+ * matter's, else the first slide's heading, as `parse` finds it; `slides` is
+ * empty.
+ * @param source {string} the whole Markdown source
+ * @return {Deck} the deck's metadata, with no slides
+ * @throws {Error} kind "slides" for malformed front matter, an unclosed code
+ *     fence, or an unclosed note on the first slide
+ */
+export func outline(source as string) as Deck {
+    def split as Split init frontMatter(withoutBom($source));
+    def deck as Deck init Deck{
+        title: metaOr($split.meta, "title", ""),
+        author: metaOr($split.meta, "author", ""),
+        date: metaOr($split.meta, "date", ""),
+        theme: metaOr($split.meta, "theme", ""),
+        ratio: metaOr($split.meta, "ratio", ""),
+        meta: $split.meta,
+        slides: []
+    };
+    def all as list of string init chunksAt($split.body, $split.line);
+    if ($deck.title == "" and len($all) > 0) {
+        $deck.title = heading(notesOf($all[0], 1).body).title;
+    }
+    return $deck;
+}
+
 /**
  * How many slides a source holds, without parsing them.
  *
@@ -602,9 +711,12 @@ export func parse(source as string) as Deck {
  * the Markdown parse of every slide.
  * @param source {string} the whole Markdown source
  * @return {int} the number of slides `parse` would return
+ * @throws {Error} kind "slides" for malformed front matter or an unclosed
+ *     code fence
  */
 export func slideCount(source as string) as int {
-    return len(chunks(frontMatter(withoutBom($source)).body));
+    def split as Split init frontMatter(withoutBom($source));
+    return len(chunksAt($split.body, $split.line));
 }
 
 /**

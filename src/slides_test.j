@@ -89,12 +89,79 @@ func testFrontMatterNotFirstLine() {
     testing.assertEqual($got.body, "# First\n\n---\n\n# Second\n");
 }
 
-/** An unterminated block is left alone rather than eating the deck. */
+# badDeck parses a source that must fail, and returns the error.
+func badDeck(src as string) {
+    try {
+        parse($src);
+    } catch (e) {
+        testing.assertEqual($e.kind, "slides");
+        return $e;
+    }
+    testing.assertTrue(false);
+    return Error{kind: "", message: "", file: "", line: 0, col: 0};
+}
+
+/** An unterminated block is an error, not front matter and not a slide. */
 func testFrontMatterUnterminated() {
-    def src as string init "---\ntitle: T\n# never closed\n";
-    def got as Split init frontMatter($src);
-    testing.assertEqual(len(maps.keys($got.meta)), 0);
-    testing.assertEqual($got.body, $src);
+    def e as Error init badDeck("---\ntitle: T\n# never closed\n");
+    testing.assertEqual($e.line, 1);
+    testing.assertContains($e.message, "never closed");
+    testing.assertEqual(badDeck("---\n").line, 1);
+}
+
+/** Every line of the block is `name: value`, a comment or blank. */
+func testFrontMatterLineWithoutColon() {
+    def e as Error init badDeck("---\ntitle: T\njust words\n---\n# A\n");
+    testing.assertEqual($e.line, 3);
+    testing.assertContains($e.message, "just words");
+    def ok as Split init frontMatter("---\n# a comment\n\ntitle: T\n---\n# A\n");
+    testing.assertEqual($ok.meta["title"], "T");
+}
+
+/** A key the format does not know is an error, naming it. */
+func testFrontMatterUnknownKey() {
+    def e as Error init badDeck("---\ntitle: T\ntheem: dark\n---\n# A\n");
+    testing.assertEqual($e.line, 3);
+    testing.assertContains($e.message, "theem");
+    testing.assertTrue(len(KEYS) > 0);
+    for (def key in KEYS) {
+        testing.assertEqual(frontMatter("---\n" + $key + ": x\n---\n").meta[$key], "x");
+    }
+}
+
+/** A key may be given once, whatever its case. */
+func testFrontMatterDuplicateKey() {
+    def e as Error init badDeck("---\ntitle: A\nTitle: B\n---\n# A\n");
+    testing.assertEqual($e.line, 3);
+    testing.assertContains($e.message, "twice");
+}
+
+/** A fence that never closes is an error at the line that opened it. */
+func testUnclosedFence() {
+    def e as Error init badDeck(
+        "---\ntitle: T\n---\n# A\n\n```js\nx\n\n---\n\n# B\n\n---\n\n# C\n");
+    testing.assertEqual($e.line, 6);
+    testing.assertContains($e.message, "```");
+    testing.assertEqual(badDeck("# A\n~~~~\n").line, 2);
+    testing.assertEqual(len(chunksAt("# A\n```\nx\n```\n---\n# B", 1)), 2);
+}
+
+/** An unclosed note is an error naming its slide. */
+func testUnclosedNoteNamesTheSlide() {
+    def e as Error init badDeck("# A\n\n---\n\n# B\n<!-- notes: never closed\n");
+    testing.assertContains($e.message, "slide 2");
+    testing.assertContains($e.message, NOTE_OPEN);
+}
+
+/** The outline is the front matter and the title, the slides unparsed. */
+func testOutline() {
+    def d as Deck init outline("---\nauthor: A\nlang: de\n---\n# First\n\n---\n\n# Second\n");
+    testing.assertEqual($d.title, "First");
+    testing.assertEqual($d.author, "A");
+    testing.assertEqual($d.meta["lang"], "de");
+    testing.assertEqual(len($d.slides), 0);
+    testing.assertEqual(outline("---\ntitle: T\n---\n# X\n").title, "T");
+    testing.assertEqual(outline("").title, "");
 }
 
 /** An empty block is valid and contributes no keys. */
@@ -191,11 +258,17 @@ func testTakeNotesNone() {
     testing.assertEqual($got.body, "# H\n\ntext");
 }
 
-/** An unterminated opener is left in place rather than dropping the slide. */
+/** An opener with no `-->` after it is an error, not text left in the body. */
 func testTakeNotesUnterminated() {
-    def got as Slide init takeNotes("keep me\n<!-- notes: never closed");
-    testing.assertEqual($got.notes, "");
-    testing.assertContains($got.body, "keep me");
+    for (def src in ["keep me\n<!-- notes: never closed", "a\n<!-- notes: open\nb\nc"]) {
+        def kind as string init "";
+        try {
+            takeNotes($src);
+        } catch (e) {
+            $kind = $e.kind;
+        }
+        testing.assertEqual($kind, "slides");
+    }
 }
 
 /** An empty note contributes nothing. */
@@ -232,13 +305,6 @@ func testTakeNotesHoldingAFence() {
     def got as Slide init takeNotes("x\n<!-- notes:\n```\ncode\n```\n-->");
     testing.assertEqual($got.notes, "```\ncode\n```");
     testing.assertEqual($got.body, "x");
-}
-
-/** An unterminated opener keeps every line after it, byte for byte. */
-func testTakeNotesUnterminatedKeepsLines() {
-    def got as Slide init takeNotes("a\n<!-- notes: open\nb\nc");
-    testing.assertEqual($got.notes, "");
-    testing.assertEqual($got.body, "a\n<!-- notes: open\nb\nc");
 }
 
 /** Code-span detection counts the backticks before a position. */
@@ -358,7 +424,7 @@ func testSlideCount() {
         "",
         "---\ntitle: T\n---\n",
         "# A\n---\n# B\n---\n",
-        BOM + "---\nt: x\n---\n# A"
+        BOM + "---\ntitle: x\n---\n# A"
     ]) {
         testing.assertEqual(slideCount($src), len(parse($src).slides));
     }
