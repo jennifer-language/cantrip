@@ -3,8 +3,8 @@
 ## What you need first
 
 The [Jennifer interpreter](https://jennifer-lang.dev/), **0.29.0 or newer**,
-the release CI tests on. 0.27.0 lacks `toml.asLocal`, which `cantrip` uses to
-read a plugin's local TOML dates.
+the release CI tests on, and the first with the `plugin` library that loads
+module plugins.
 `deck.toml` declares that floor, so `jvc check` will tell you if the
 interpreter you have is too old, and every source file carries the same floor
 as a `pragma-jennifer-version` header, so an old interpreter stops with a clear
@@ -15,9 +15,10 @@ jennifer version
 jvc check
 ```
 
-`cantrip` runs on both interpreter builds. It needs no `net`, `exec`, or
-`sql` capability - its `capabilities` list is empty - so it also runs on
-`jennifer-tiny`.
+`cantrip` runs on both interpreter builds. Building a deck needs no `net`,
+`exec`, or `sql` capability - its `capabilities` list is empty - so it also
+runs on `jennifer-tiny`; `serve` (`httpd`) and program plugins (`os.run`) need
+the default `jennifer` binary.
 
 ## With jvc
 
@@ -29,7 +30,7 @@ jvc app install https://github.com/jennifer-language/cantrip
 ```
 
 ```text
-installed cantrip 0.7.2
+installed cantrip 0.11.0
   from:    https://github.com/jennifer-language/cantrip
   app:     ~/.local/share/jvc/apps/cantrip
   command: ~/.local/bin/cantrip
@@ -83,7 +84,8 @@ cd cantrip
 ```
 
 There are no third-party dependencies to fetch: everything `cantrip` imports
-(`markdown`, `doctree`, `pdf`, `html`, `args`) ships with the interpreter, so
+(`markdown`, `doctree`, `pdf`, `html`, `args`, and the `plugin`, `httpd` and
+`toml` libraries) ships with the interpreter, so
 `deck.toml` has no `[decks]` table and `jvc install` has nothing to vendor.
 
 ## Checking the install

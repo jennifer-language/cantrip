@@ -18,6 +18,7 @@ cantrip/
 ├── scripts/
 │   ├── check.sh            the whole gate, in one command
 │   ├── docblock-check.j    doc coverage and drift
+│   ├── browser-check.sh    the slideshow's start options in headless Chromium
 │   └── install-jennifer.sh the interpreter CI pins: a release, or a commit
 ├── docs/                 this book
 ├── examples/sample.md    a worked deck, built by the gate
@@ -85,8 +86,9 @@ rebuilds the runs from it (`pdfout.Options.classes`).
 
 That runs, in order: formatting, lint, docblocks, the structural rule that every
 module has an overlay and every overlay a module, the rule that every exported
-name is reached from its overlay, every overlay, and a real build of
-`examples/sample.md` whose outputs are checked for their magic bytes. CI runs
+name is reached from its overlay, every overlay, a real build of
+`examples/sample.md` whose outputs are checked for their magic bytes, and
+`scripts/browser-check.sh`, which runs the slideshow in headless Chromium. CI runs
 the same script, so a green run locally is a green run there.
 
 The export-coverage rule is a floor rather than proof of a good test - calling a
@@ -141,9 +143,9 @@ func testIsSeparator() {
 }
 ```
 
-This build's `testing.assertThrows` takes a **zero-argument** method name, so
-for a throwing call with arguments the overlays use a small helper that catches
-in place and returns the error's `kind`:
+`testing.assertThrows` takes a **zero-argument** function name, and
+`testing.assertThrowsArgs` passes arguments; the overlays also use a small
+helper that catches in place and returns the error's `kind`:
 
 ```jennifer
 func themeFailure(name as string) {
@@ -180,7 +182,8 @@ grimoire build --config grimoire.toml --pdf  # the site plus a printable book
 grimoire serve --config grimoire.toml        # preview on :8080
 ```
 
-Grimoire needs Jennifer 0.29.0 or newer, the same floor as `cantrip` itself.
+Grimoire 0.8.0 needs Jennifer 0.29.0 or newer, the same floor as `cantrip`
+itself; Grimoire's `main` needs 0.30.0.
 Any `-dev` build bypasses the floor.
 
 ## Releasing

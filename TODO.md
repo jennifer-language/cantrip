@@ -42,10 +42,9 @@ does not use that path.
 
 **Options.**
 
-1. A `doctree.PdfOptions` field for embedded TrueType faces (body, bold,
-   italic, mono, heading), drawn with `textUnicode` and measured with the
-   font's own metrics (jennifer M29.20).
-   Cantrip then embeds a free Unicode font such as DejaVu Sans / Sans Mono,
+1. `doctree.PdfOptions` takes embedded TrueType faces (`bodyFace`,
+   `monoFace`, `headingFace`, with fallbacks; jennifer M29.20, in 0.28.0).
+   Cantrip embeds a free Unicode font such as DejaVu Sans / Sans Mono,
    either shipped with cantrip or chosen by the theme, with a fallback for a
    glyph the font lacks.
 2. **Done:** cantrip warns once per character the PDF prints as `?`, naming
@@ -53,8 +52,8 @@ does not use that path.
    PDF cannot show"). A build then fails the academy's "no warnings" rule on
    its own.
 
-Option 1 is the fix, and needs the interpreter first, so cantrip cannot do it
-alone.
+Option 1 is the fix, and the interpreter has what it needs: it is cantrip's
+own work now.
 
 ## A presenter window for a second screen
 

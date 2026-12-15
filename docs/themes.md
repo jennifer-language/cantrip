@@ -72,8 +72,9 @@ names are refused now with the spelling to use instead: `theme: nordic` with
 
 ### Matched to Grimoire
 
-The rest are the ten themes of [Grimoire](https://grimoire.jennifer-lang.dev/),
-the Jennifer book builder, with the same names and the same colours - so a
+The rest are ten of the eleven themes of
+[Grimoire](https://grimoire.jennifer-lang.dev/) (all but `sixtyfour`), the
+Jennifer book builder, with the same names and the same colours - so a
 talk can wear the look of the manual it sits beside. A Grimoire theme has a
 light and a dark palette and picks between them with its `mode`, and so does a
 Cantrip theme.

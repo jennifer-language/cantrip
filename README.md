@@ -83,8 +83,9 @@ jvc app install https://github.com/jennifer-language/cantrip
 ```
 
 Needs the Jennifer interpreter, 0.29.0 or newer. There are no third-party
-dependencies: everything it imports ships with the interpreter, and it needs no
-`net`, `exec`, or `sql` capability, so it runs on `jennifer-tiny` too.
+dependencies: everything it imports ships with the interpreter. Building a deck
+(HTML, PDF, module plugins) needs no `net`, `exec`, or `sql` capability and runs
+on `jennifer-tiny` too; `serve` and program plugins need the default binary.
 
 From a checkout, no build step is needed:
 
@@ -120,8 +121,9 @@ cantrip serve talk.md                                 # preview while you write
 
 `cantrip --help` lists every flag, and `cantrip themes` every theme. There are
 13 of them, each with a light and a dark palette: Cantrip's own `plain`,
-`solar`, and `contrast`, plus all ten [Grimoire](https://grimoire.jennifer-lang.dev/)
-themes under their own names, so a talk can match the manual beside it. The
+`solar`, and `contrast`, plus ten of the eleven
+[Grimoire](https://grimoire.jennifer-lang.dev/) themes (all but `sixtyfour`)
+under their own names, so a talk can match the manual beside it. The
 deck sets the mode it opens in (`mode: light`, `mode: dark`, or `mode: auto` to
 follow the viewer's system); whoever watches
 switches it with <kbd>m</kbd>. Three ratios
