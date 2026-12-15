@@ -135,7 +135,7 @@ export def const MONO as string init "SFMono-Regular, Menlo, Consolas, monospace
 /**
  * Every theme this build ships, in listing order.
  *
- * The first four are Cantrip's own. The rest match the themes of
+ * The first three are Cantrip's own. The rest match the themes of
  * [Grimoire](https://grimoire.jennifer-lang.dev/), the Jennifer book builder,
  * name for name, so a deck can wear the same look as the manual beside it:
  * each Grimoire theme comes as `name` (its light palette) and `name-dark` (its
