@@ -2,11 +2,11 @@
   "lockfileVersion": 1,
   "decks": {
     "@jennifer/themes": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "url": "https://git.jennifer-lang.dev/jennifer-language/shared-themes.git",
       "kind": "git",
-      "ref": "0.1.0",
-      "commit": "4c27ad690f2609391f6a353a87908bed02fcb824",
+      "ref": "0.2.0",
+      "commit": "8c8f327d6fdd02fe4e7291c3441b68b238ab752e",
       "engines": {
         "jennifer": "\u003e=0.30.0"
       },

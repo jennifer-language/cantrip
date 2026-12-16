@@ -338,12 +338,13 @@ func testPalettePolarity() {
 
 /**
  * The PDF draws black text on white paper, so a theme's print shade must be
- * light enough to read black text on, whatever its screen polarity.
+ * light enough to read black text on, whatever its screen polarity: black
+ * keeps WCAG AAA (7:1) on it. Measured as contrast, not as a sum of channels,
+ * which would refuse a warm paper shade (`harvest`, `wave`) for its low blue.
  */
 func testPrintShadesAreLight() {
     for (def t in all()) {
-        def c as Rgb init hexRgb($t.printCodeBg);
-        testing.assertTrue($c.red + $c.green + $c.blue > 660);
+        testing.assertTrue(colour.contrast("#000000", $t.printCodeBg) >= 7.0);
     }
 }
 
