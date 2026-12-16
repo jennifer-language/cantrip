@@ -21,7 +21,7 @@ env:
   # newer language.
   # Not named JENNIFER: scripts/check.sh reads that as the path of the
   # interpreter to run.
-  JENNIFER_REF: "0.29.0"
+  JENNIFER_REF: "0.30.0"
 
 jobs:
   check:
@@ -38,6 +38,10 @@ jobs:
 
       - name: Install Jennifer ${{ env.JENNIFER_REF }}
         run: ./scripts/install-jennifer.sh "$JENNIFER_REF"
+
+      # @jennifer/themes, at the commit camcorder.lock pins.
+      - name: Vendor the decks
+        run: ./scripts/vendor.sh
 
       # Guards against CI testing an interpreter below the [engines] floor. A
       # pinned release must be at or above it; a pinned commit must build as a
@@ -74,6 +78,10 @@ jobs:
 
       - name: Install Jennifer ${{ env.JENNIFER_REF }}
         run: ./scripts/install-jennifer.sh "$JENNIFER_REF"
+
+      # @jennifer/themes, at the commit camcorder.lock pins.
+      - name: Vendor the decks
+        run: ./scripts/vendor.sh
 
       - name: Build every theme and ratio
         run: |
@@ -149,6 +157,10 @@ jobs:
       - name: Install Jennifer ${{ env.JENNIFER_REF }}
         run: ./scripts/install-jennifer.sh "$JENNIFER_REF"
 
+      # @jennifer/themes, at the commit camcorder.lock pins.
+      - name: Vendor the decks
+        run: ./scripts/vendor.sh
+
       - name: Build the book and the example deck
         run: |
           set -eux
@@ -217,6 +229,10 @@ jobs:
       - name: Install Jennifer ${{ env.JENNIFER_REF }}
         run: ./scripts/install-jennifer.sh "$JENNIFER_REF"
 
+      # @jennifer/themes, at the commit camcorder.lock pins.
+      - name: Vendor the decks
+        run: ./scripts/vendor.sh
+
       # A tag that disagrees with the manifest is a mislabelled release, so it
       # is refused here rather than published and discovered later.
       - name: Check the tag matches the manifest and the source
@@ -241,7 +257,7 @@ jobs:
           set -eux
           name="cantrip-${GITHUB_REF_NAME}"
           mkdir -p "dist/$name"
-          cp -r bin src scripts examples docs deck.toml grimoire.toml \
+          cp -r bin src vendor scripts examples docs deck.toml camcorder.lock grimoire.toml \
             LICENSE README.md .editorconfig "dist/$name/"
           rm -f "dist/$name"/examples/*.html "dist/$name"/examples/*.pdf
           tar -C dist -czf "dist/$name.tar.gz" "$name"

@@ -21,6 +21,14 @@ step() {
     printf '\n==> %s\n' "$1"
 }
 
+step "vendored decks"
+if [ -f vendor/jennifer/themes/themes.j ]; then
+    echo "@jennifer/themes is vendored"
+else
+    echo "vendor/ is missing @jennifer/themes: run scripts/vendor.sh (or jvc install) first"
+    exit 1
+fi
+
 step "jennifer version"
 "$JENNIFER" version
 
