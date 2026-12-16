@@ -67,7 +67,7 @@ is an error.
 | `title` | the HTML `<title>`, the PDF title, the PDF footer | the first slide's heading |
 | `author` | an HTML `author` meta tag, the PDF author | none |
 | `date` | an HTML `date` meta tag | none |
-| `theme` | which [theme](themes.md) to render with | `plain` |
+| `theme` | which [theme](themes.md) to render with: a shipped theme's name, or a [house theme](themes.md#house-themes) file (`.toml`) beside the deck | `plain` |
 | `mode` | whether the HTML opens in the theme's `light` or `dark` palette, or `auto`: whichever the viewer's system prefers; the viewer switches with <kbd>m</kbd>, and the PDF always prints light | `light` |
 | `ratio` | which [aspect ratio](themes.md#ratios) to lay out on | `16:9` |
 | `description` | the HTML `description` meta tag, what a search engine shows | the `subject` |

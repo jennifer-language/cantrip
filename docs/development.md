@@ -7,7 +7,7 @@ cantrip/
 ├── bin/cantrip           the launcher (shebang; `bin` in deck.toml)
 ├── src/                  every module, with a co-located *_test.j overlay
 │   ├── slides.j            the input format: Markdown in, a Deck out
-│   ├── theme.j             palettes, token colours, stage geometry, the stylesheet
+│   ├── theme.j             the shared themes as drawn here, stage geometry, the stylesheet
 │   ├── highlight.j         code blocks -> highlighted tokens, table-driven
 │   ├── mathml.j            MathML on a slide: the allowlist, and TeX for print
 │   ├── htmlout.j           Deck -> one self-contained HTML slideshow
@@ -19,10 +19,13 @@ cantrip/
 │   ├── check.sh            the whole gate, in one command
 │   ├── docblock-check.j    doc coverage and drift
 │   ├── browser-check.sh    the slideshow's start options in headless Chromium
-│   └── install-jennifer.sh the interpreter CI pins: a release, or a commit
+│   ├── install-jennifer.sh the interpreter CI pins: a release, or a commit
+│   └── vendor.sh           vendor @jennifer/themes (jvc install, or jvc from a clone)
 ├── docs/                 this book
 ├── examples/sample.md    a worked deck, built by the gate
 ├── deck.toml             the manifest
+├── camcorder.lock        the pinned commit of @jennifer/themes
+├── vendor/               @jennifer/themes, vendored (gitignored)
 └── grimoire.toml         how this book is built
 ```
 
@@ -182,8 +185,8 @@ grimoire build --config grimoire.toml --pdf  # the site plus a printable book
 grimoire serve --config grimoire.toml        # preview on :8080
 ```
 
-Grimoire 0.8.0 needs Jennifer 0.29.0 or newer, the same floor as `cantrip`
-itself; Grimoire's `main` needs 0.30.0.
+Grimoire 0.8.0 needs Jennifer 0.29.0 or newer; `cantrip` itself and
+Grimoire's `main` need 0.30.0.
 Any `-dev` build bypasses the floor.
 
 ## Releasing

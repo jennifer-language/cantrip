@@ -82,16 +82,20 @@ names them in `cantrip.toml`; nothing runs that the file does not name.
 jvc app install https://github.com/jennifer-language/cantrip
 ```
 
-Needs the Jennifer interpreter, 0.29.0 or newer. There are no third-party
-dependencies: everything it imports ships with the interpreter. Building a deck
+Needs the Jennifer interpreter, 0.30.0 or newer. Its one dependency is
+`@jennifer/themes`, the themes it shares with Grimoire and lore, which
+`jvc app install` vendors with it; everything else ships with the interpreter.
+Building a deck
 (HTML, PDF, module plugins) needs no `net`, `exec`, or `sql` capability and runs
 on `jennifer-tiny` too; `serve` and program plugins need the default binary.
 
-From a checkout, no build step is needed:
+From a checkout, vendor the themes once (with `jvc install`, or the script,
+which needs only `jennifer` and `git`):
 
 ```sh
 git clone https://github.com/jennifer-language/cantrip
 cd cantrip
+scripts/vendor.sh
 ./bin/cantrip build examples/sample.md
 ```
 

@@ -2,9 +2,9 @@
 
 ## What you need first
 
-The [Jennifer interpreter](https://jennifer-lang.dev/), **0.29.0 or newer**,
-the release CI tests on, and the first with the `plugin` library that loads
-module plugins.
+The [Jennifer interpreter](https://jennifer-lang.dev/), **0.30.0 or newer**,
+the release CI tests on, and the one the shared themes (`@jennifer/themes`)
+need.
 `deck.toml` declares that floor, so `jvc check` will tell you if the
 interpreter you have is too old, and every source file carries the same floor
 as a `pragma-jennifer-version` header, so an old interpreter stops with a clear
@@ -30,7 +30,7 @@ jvc app install https://github.com/jennifer-language/cantrip
 ```
 
 ```text
-installed cantrip 0.11.0
+installed cantrip 0.12.0
   from:    https://github.com/jennifer-language/cantrip
   app:     ~/.local/share/jvc/apps/cantrip
   command: ~/.local/bin/cantrip
@@ -75,18 +75,23 @@ jvc app uninstall cantrip
 ## From a checkout
 
 The launcher runs from any working directory and through any symlink, so a
-clone needs no build step:
+clone needs no build step, only its one dependency vendored:
 
 ```sh
 git clone https://github.com/jennifer-language/cantrip
 cd cantrip
+scripts/vendor.sh
 ./bin/cantrip build examples/sample.md
 ```
 
-There are no third-party dependencies to fetch: everything `cantrip` imports
-(`markdown`, `doctree`, `pdf`, `html`, `args`, and the `plugin`, `httpd` and
-`toml` libraries) ships with the interpreter, so
-`deck.toml` has no `[decks]` table and `jvc install` has nothing to vendor.
+That dependency is `@jennifer/themes`, the themes cantrip shares with Grimoire
+and lore. It is not on the registry: `deck.toml` names its repository in
+`[sources]`, `camcorder.lock` pins the commit, and `jvc install` (or
+`scripts/vendor.sh`, which runs jvc from a clone when it is not installed)
+copies it into `vendor/`. Everything else `cantrip` imports (`markdown`,
+`doctree`, `pdf`, `html`, `args`, and the `plugin`, `httpd` and `toml`
+libraries) ships with the interpreter. `jvc app install` and the release
+tarball carry `vendor/` already.
 
 ## Checking the install
 

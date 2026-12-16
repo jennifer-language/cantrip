@@ -6,11 +6,11 @@ cantrip themes
 
 ```text
 themes (each light and dark):
-  plain            light  Black on white with a blue accent; the safe choice for a room you have not seen.
-                   dark   Near-black with a soft blue accent; good in a dark room, hard on a sunlit one.
-  solar            light  The warm Solarized-light ground with a gold accent.
-                   dark   The deep Solarized-dark ground with the same gold accent.
+  carbon           Graphite and teal, dark-first; built for long technical reference.
+  contrast         Pure black and white with a deep-blue or yellow accent; for a bad projector in a bright room.
   ...
+  terminal         Monospace everywhere with a phosphor-green accent; a console in a browser.
+  (more about each: https://jennifer-language.github.io/shared-themes/)
 ratios:
   16:9             1280x720 px, 960x540 pt
   16:10            1280x800 px, 960x600 pt
@@ -62,64 +62,98 @@ Cantrip 0.1 had a separate theme per mode (`nordic-dark`, `midnight`). Those
 names are refused now with the spelling to use instead: `theme: nordic` with
 `mode: dark`, and `theme: plain` with `mode: dark` for `midnight`.
 
-### Cantrip's own
+### Which themes
 
-| Theme | Light | Dark |
-| ----- | ----- | ---- |
-| `plain` | black on white, blue accent. The default, and the safe choice for a room you have not seen. | near-black with a soft blue accent. Good in a dark room, hard on a sunlit one. |
-| `solar` | the warm Solarized-light ground with a gold accent. | the deep Solarized-dark ground with the same gold. |
-| `contrast` | pure white, pure black, deep-blue accent. For a bad projector in a bright room. | pure black, pure white, yellow accent. For a bad projector or a large room. |
+Cantrip's themes are the ones Jennifer's own apps share
+([`@jennifer/themes`](https://github.com/jennifer-language/shared-themes)):
+the same names and the same colours in cantrip,
+[Grimoire](https://grimoire.jennifer-lang.dev/) and lore, so a book built with
+`theme = "nordic"` pairs with a talk saying `theme: nordic`, with `mode: dark`
+for a dark room. `cantrip themes` lists them, and
+[the themes site](https://jennifer-language.github.io/shared-themes/) shows
+each one: its colours, fonts and contrast, and screenshots from both apps.
 
-### Matched to Grimoire
-
-The rest are ten of the eleven themes of
-[Grimoire](https://grimoire.jennifer-lang.dev/) (all but `sixtyfour`), the
-Jennifer book builder, with the same names and the same colours - so a
-talk can wear the look of the manual it sits beside. A Grimoire theme has a
-light and a dark palette and picks between them with its `mode`, and so does a
-Cantrip theme.
-
-| Theme | Fonts | Looks like |
-| ----- | ----- | ---------- |
-| `carbon` | sans | graphite and teal, designed dark-first |
-| `ember` | sans | high-contrast neutral with an orange accent and near-square corners |
-| `grimoire` | serif headings, sans body | warm parchment and ink with a rust accent; Grimoire's default |
-| `ivy` | serif | cream paper and forest green |
-| `meridian` | sans | deep navy on white with a steel-blue accent, and a navy dark mode |
-| `nordic` | sans | the Nord palette: arctic blue-greys, and a dark mode that is not black |
-| `obsidian` | sans | cool slate with a violet accent |
-| `orchid` | sans | mauve-tinted paper with a violet-pink accent; the roundest corners |
-| `sepia` | serif | yellowed paper and coffee brown, with a dark-brown dark mode |
-| `terminal` | monospace | phosphor green; a console on a projector |
-
-So a book built with `theme = "nordic"` pairs with a deck saying `theme: nordic`,
-with `mode: dark` for a dark room. As in Grimoire, headings take the
-palette's heading colour - near the text colour - and the accent marks links,
-rules, callouts, and the progress bar. Cantrip's own three keep headings in their
-accent.
+`plain`, the default, `solar` and `contrast` started out as cantrip's own;
+`contrast` keeps WCAG AAA (7:1) where the others keep AA. As in Grimoire,
+headings take the palette's heading colour and the accent marks links, rules,
+callouts, and the progress bar.
 
 Fonts are system stacks - no web font is fetched, so a deck renders identically
-offline.
+offline. A theme names a role for its body, headings and code (sans, serif or
+mono), and on a slide each role is a stack picked to fit the fixed stage the
+same on every system; the PDF keeps its renderer's fonts.
+
+### House themes
+
+A house theme is a TOML file that starts from a shipped theme and changes what
+it needs: colours, code colours, fonts, corners. It is the same file Grimoire
+and lore read, so one house theme dresses the manual, the talk and the wiki;
+[the themes site](https://jennifer-language.github.io/shared-themes/format.html)
+describes the format, and each theme's page there offers itself as a file to
+start from. Name it instead of a theme:
+
+```markdown
+---
+theme: house.toml
+---
+```
+
+```sh
+cantrip build talk.md --theme ../brand/house.toml
+```
+
+```toml
+extends = "nordic"
+
+[light]
+accent = "#b4005a"
+
+[syntax.light]
+keyword = "#b4005a"
+
+[[font]]
+family = "House Sans"
+file = "fonts/house-sans.woff2"
+
+[fonts]
+body = '"House Sans", sans-serif'
+
+[slides.fonts]
+heading = "serif"
+
+[slides]
+stylesheet = "slides.css"
+```
+
+- **Where it may be:** a file named in the front matter comes with the deck,
+  which may be somebody else's, so like a picture it must be inside the deck's
+  directory. `--theme` is your own choice and may name any path.
+- **One file still:** the theme's own fonts (`[[font]]`) are carried inside the
+  slideshow as `data:` URLs, so it still works offline and as one file. Other
+  `files` a theme lists are not carried.
+- **Its stylesheet:** the `[slides]` one, else the theme's general
+  `stylesheet`, follows the generated stylesheet inside the page. A rule
+  written for Grimoire's layout does nothing on a slide, which is why a theme
+  can keep its slide rules apart in `[slides]`.
+- **The PDF** takes the theme's print colours, as for a shipped theme; its
+  fonts stay the renderer's.
+- A file that is missing, outside the deck's directory, or not a valid theme
+  stops the build with a message naming the problem.
 
 ## Token colours
 
 [Highlighted code](format.md#code-is-highlighted-when-the-deck-is-built) takes
-its colours from the theme, one set for each palette and one for print:
-
-- the Grimoire themes and `plain` start from Grimoire's own token colours, Atom
-  One Light on a light palette and Atom One Dark on a dark one;
-- `solar` uses the Solarized accents, which that palette shares between its two
-  modes;
-- `contrast` uses saturated colours picked for a poor projector.
+its colours from the theme, one set for each palette and one for print. Most
+themes start from Atom One Light on a light palette and Atom One Dark on a dark
+one; `solar` uses the Solarized accents, and `contrast` saturated colours
+picked for a poor projector.
 
 Every colour is then checked against the code background it is drawn on, on
 screen in both modes and in the PDF on the print shade. One that does not
-reach a contrast ratio of 4.5:1 (WCAG AA for normal text; 7:1, AAA, for
+reach the theme's contrast (4.5:1, WCAG AA for normal text; 7:1, AAA, for
 `contrast`) is darkened on a light background, or lightened on a dark one, in
-steps of 5% until it does. Most dark palettes keep the Atom One colours as
-they are; most light ones darken the comment, string and built-in colours a
-little. `src/theme_test.j` holds every theme to this, so a new theme cannot
-ship an unreadable token.
+steps of 5% until it does. The shared themes' tests hold every theme to this,
+so no theme ships an unreadable token.
 
 ## Ratios
 
@@ -146,9 +180,10 @@ whatever mode the slideshow opens in, as Grimoire's own PDF does: the PDF is
 the artifact that gets printed, and a black page costs a cartridge and reads
 worse on paper. Text in the PDF is black, except highlighted code.
 
-**The shades are print shades.** Every palette carries a light shade for print,
-used behind code, callouts, quotes, and table headers, and a quote rule that
-shows on white; for most light palettes it is the screen colour itself.
+**The shades are print shades.** The PDF draws with the theme's print colours:
+the light palette's code shade behind code, callouts, quotes, and table
+headers (only `contrast` prints a lighter one than its screen), and its accent
+for quote rules, whatever the mode.
 
 **Headings print black.** The interpreter's PDF renderer draws all text in one
 colour, so the theme's accent stays on screen. Highlighted code is the
@@ -192,15 +227,13 @@ The PDF and the browser's print view have no transitions; they are pages.
 
 ## Adding a theme
 
-Themes live in `src/theme.j`: add two `Theme`s to the list `all()` returns, a
-light and a dark palette under the same name, and the tests in
-`src/theme_test.j` will hold the new entry to the same contract as the others.
-They check that every name has both palettes with the same fonts and radius,
-that every field is filled, that every colour parses as hex, that a dark
-palette really is light-on-dark, that the print shade is light enough for black text,
-the print quote rule shows on white, and every token colour is legible on its
-code background - so a theme
-that passes is a theme that works in both outputs.
+Themes are not defined here. They live in the shared themes
+(`jennifer-language/shared-themes`), whose tests hold every theme to the same
+contract in every app: both palettes complete, every colour usable, each
+palette the right way round, and text and code legible at the theme's
+contrast. A theme added there reaches cantrip with the next release of the
+shared themes and `jvc update`. `src/theme.j` only turns a shared theme into
+what the slideshow and the PDF draw with.
 
 The stylesheet itself is one template in `theme.j` with `%name%` placeholders
 that `css()` substitutes, so a new theme needs no CSS of its own.
