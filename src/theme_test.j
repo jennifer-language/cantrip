@@ -186,9 +186,14 @@ func testStageUnknown() {
     testing.assertEqual(stageFailure("16:9"), "");
 }
 
-/** Every palette fills every field, and the colours are hex. */
+/**
+ * Every palette fills every field, and the colours are hex, except the screen
+ * quote rule: it is only ever CSS, and a theme may draw its borders translucent
+ * (`jennifer` does in dark mode).
+ */
 func testPalettesAreComplete() {
     for (def t in all()) {
+        testing.assertTrue(colour.isColour($t.quoteBar));
         def colours as list of string init [
             $t.background,
             $t.foreground,
@@ -196,7 +201,6 @@ func testPalettesAreComplete() {
             $t.muted,
             $t.codeBg,
             $t.codeFg,
-            $t.quoteBar,
             $t.printCodeBg,
             $t.printQuoteBar
         ];
