@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.30.0
 
 /**
  * Render a deck as a paginated PDF, one page per slide.
@@ -84,6 +84,8 @@ export def const CODE_MARK as string init "#010203";
  *     build split its code blocks into runs: class strings by
  *     `highlight.runsKey` (`htmlout.Rendered.classes`), so each block is
  *     tokenised once; a block not in it is tokenised here
+ * @field house {theme.House} a house theme the caller read from a theme file,
+ *     used instead of `theme` when its `file` is set (`theme.noHouse()` for none)
  */
 export def struct Options {
     theme as string,
@@ -95,7 +97,8 @@ export def struct Options {
     bookmarks as int,
     highlight as bool,
     images as map of string to pdf.Image,
-    classes as map of string to string
+    classes as map of string to string,
+    house as theme.House
 };
 
 /**
@@ -117,7 +120,8 @@ export func defaults() as Options {
         bookmarks: 2,
         highlight: true,
         images: {},
-        classes: {}
+        classes: {},
+        house: theme.noHouse()
     };
 }
 
@@ -133,6 +137,9 @@ export func defaults() as Options {
  */
 export func pickTheme(deck as slides.Deck, opts as Options) as theme.Theme {
     theme.mode(slides.metaOr($deck.meta, "mode", ""));
+    if ($opts.house.file != "") {
+        return theme.house($opts.house, "light");
+    }
     if (strings.trim($opts.theme) != "") {
         return theme.theme($opts.theme, "light");
     }

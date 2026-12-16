@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.30.0
 
 /**
- * White-box tests for the themes and the stage geometry.
+ * White-box tests for the themes and the stage geometry. The themes come from
+ * `@jennifer/themes`, which tests its own colours, contrast arithmetic and
+ * legibility; these test what cantrip makes of them.
  * @module themeTest
  * @author mplx <mplx@jennifer-lang.dev>
  * @license LGPL-3.0-only
@@ -68,21 +70,6 @@ func hexFailure(hex as string) {
     return "";
 }
 
-/**
- * Read a channel and report how it failed.
- * @param bare {string} six hex digits to try
- * @param at {int} the channel offset
- * @return {string} the Error kind it threw, "" when it did not throw
- */
-func channelFailure(bare as string, at as int) {
-    try {
-        channel($bare, $at);
-    } catch (e) {
-        return $e.kind;
-    }
-    return "";
-}
-
 /** The defaults name real entries, so a blank request always resolves. */
 func testDefaults() {
     testing.assertTrue(hasTheme(DEFAULT_THEME));
@@ -93,11 +80,14 @@ func testDefaults() {
     testing.assertEqual(stage("").name, DEFAULT_RATIO);
 }
 
-/** The font stacks end in a generic family, so text renders everywhere. */
+/** Every font stack ends in a generic family, so text renders everywhere. */
 func testFontStacks() {
-    testing.assertContains(SERIF, "serif");
-    testing.assertContains(SANS, "sans-serif");
-    testing.assertContains(MONO, "monospace");
+    for (def t in all()) {
+        for (def stack in [$t.bodyFont, $t.headingFont, $t.monoFont]) {
+            testing.assertTrue(strings.endsWith($stack, "serif") or
+                strings.endsWith($stack, "monospace"));
+        }
+    }
 }
 
 /** The listings are non-empty and every name they hold resolves. */
@@ -172,7 +162,7 @@ func testOldDarkNamesAreRefusedWithAHint() {
         theme("nope-dark", "");
         testing.assertTrue(false);
     } catch (e) {
-        testing.assertContains($e.message, "known: plain");
+        testing.assertContains($e.message, "known: " + names()[0] + ", ");
     }
 }
 
@@ -232,31 +222,46 @@ func testThemesDescribeThemselves() {
 }
 
 /**
- * Every Grimoire theme is here under its own name, light and dark, so a deck
- * can match the manual it sits beside.
+ * Every shared theme is here under its own name, light and dark, so a deck
+ * can match the manual it sits beside, and each mode is the shared theme's
+ * `slides` layer as the renderers draw it.
  */
-func testMatchesGrimoire() {
-    def grimoire as list of string init [
-        "carbon",
-        "ember",
-        "grimoire",
-        "ivy",
-        "meridian",
-        "nordic",
-        "obsidian",
-        "orchid",
-        "sepia",
-        "terminal"
-    ];
-    for (def name in $grimoire) {
-        testing.assertTrue(hasTheme($name));
-        testing.assertEqual(theme($name, "dark").printCodeBg, theme($name, "light").printCodeBg);
+func testMatchesTheSharedThemes() {
+    testing.assertEqual(names(), themes.names());
+    testing.assertTrue(hasTheme("sixtyfour"));
+    for (def name in names()) {
+        def shared as model.Theme init themes.byName($name);
+        def screen as model.Resolved init themes.forLayer($shared, "slides");
+        def light as Theme init theme($name, "light");
+        def dark as Theme init theme($name, "dark");
+        testing.assertEqual($light.background, $shared.light.bg);
+        testing.assertEqual($dark.background, $shared.dark.bg);
+        testing.assertEqual($dark.foreground, $shared.dark.text);
+        testing.assertEqual($dark.codeFg, $shared.dark.codeText);
+        testing.assertEqual($light.quoteBar, $shared.light.border);
+        testing.assertEqual($light.bodyFont, $screen.fontBody);
+        testing.assertEqual($light.description, $shared.description);
+        testing.assertEqual($dark.printCodeBg, $light.printCodeBg);
     }
     testing.assertEqual(theme("nordic", "light").accent, "#5e81ac");
     testing.assertEqual(theme("nordic", "dark").background, "#2e3440");
-    testing.assertEqual(theme("terminal", "light").bodyFont, MONO);
-    testing.assertEqual(theme("grimoire", "light").headingFont, SERIF);
-    testing.assertEqual(theme("grimoire", "light").bodyFont, SANS);
+    testing.assertTrue(strings.startsWith(theme("terminal", "light").bodyFont, "SFMono"));
+    testing.assertTrue(strings.startsWith(theme("grimoire", "light").headingFont, "Iowan"));
+    testing.assertTrue(strings.startsWith(theme("grimoire", "light").bodyFont, "Inter"));
+}
+
+/**
+ * The PDF prints with the `print` layer: the light code shade, and the quote
+ * rule in the accent, for every theme and both modes.
+ */
+func testPrintIsTheLightScheme() {
+    for (def name in names()) {
+        def light as Theme init theme($name, "light");
+        testing.assertEqual(theme($name, "dark").printQuoteBar, $light.printQuoteBar);
+        testing.assertEqual($light.printQuoteBar, $light.accent);
+    }
+    testing.assertEqual(theme("plain", "dark").printCodeBg, theme("plain", "light").codeBg);
+    testing.assertEqual(theme("contrast", "light").printCodeBg, "#f0f0f0");
 }
 
 /** The heading colour and radius reach the stylesheet. */
@@ -394,15 +399,6 @@ func testHexRgbRejects() {
     testing.assertEqual(hexFailure(""), "theme");
     testing.assertEqual(hexFailure("blue"), "theme");
     assertThrewKind("theme", hexFailure("#1") != "", hexFailure("#1"));
-}
-
-/** One channel is read from its own two digits. */
-func testChannel() {
-    testing.assertEqual(channel("ff8000", 0), 255);
-    testing.assertEqual(channel("ff8000", 2), 128);
-    testing.assertEqual(channel("ff8000", 4), 0);
-    testing.assertEqual(channelFailure("gg0000", 0), "theme");
-    testing.assertEqual(channelFailure("ff8000", 0), "");
 }
 
 /** Membership tests agree with the listings. */
@@ -575,62 +571,28 @@ func testTokenColoursAreLegible() {
         "title"
     ];
     for (def t in all()) {
+        def minimum as float init themes.byName($t.name).minContrast;
         def screen as Syntax init syntax($t);
         def paper as Syntax init printSyntax($t);
         for (def cls in $classes) {
-            testing.assertTrue(contrast(tokenColour($screen, $cls), $t.codeBg) >=
-                minContrast($t.name));
+            testing.assertTrue(colour.contrast(tokenColour($screen, $cls), $t.codeBg) >= $minimum);
             testing.assertTrue(
-                contrast(tokenColour($paper, $cls), $t.printCodeBg) >= minContrast($t.name));
+                colour.contrast(tokenColour($paper, $cls), $t.printCodeBg) >= $minimum);
         }
     }
-    testing.assertEqual(minContrast("contrast"), HIGH_CONTRAST);
-    testing.assertEqual(minContrast("nordic"), MIN_CONTRAST);
-    testing.assertTrue(MIN_CONTRAST >= 4.5);
+    testing.assertEqual(themes.byName("contrast").minContrast, 7.0);
+    testing.assertEqual(themes.byName("nordic").minContrast, 4.5);
 }
 
-/**
- * The shared themes start from Grimoire's token colours, and a colour that
- * already reads on its background is kept as it is.
- */
-func testSyntaxBaseMatchesGrimoire() {
-    testing.assertEqual(syntaxBase("nordic", false).keyword, "#a626a4");
-    testing.assertEqual(syntaxBase("nordic", true).keyword, "#c678dd");
-    testing.assertEqual(syntaxBase("plain", true).quoted, "#98c379");
-    testing.assertEqual(syntaxBase("solar", false).keyword, syntaxBase("solar", true).keyword);
-    testing.assertNotEqual(
-        syntaxBase("contrast", false).keyword,
-        syntaxBase("plain", false).keyword);
+/** The code colours are the shared ones; the PDF's are the same in both modes. */
+func testSyntaxIsTheSharedThemes() {
     testing.assertEqual(syntax(theme("carbon", "dark")).keyword, "#c678dd");
+    testing.assertEqual(
+        syntax(theme("nordic", "dark")).keyword,
+        themes.forLayer(themes.byName("nordic"), "slides").syntaxDark.keyword);
     testing.assertEqual(
         printSyntax(theme("carbon", "dark")),
         printSyntax(theme("carbon", "light")));
-}
-
-/** The WCAG arithmetic, on the cases with known answers. */
-func testContrast() {
-    testing.assertEqual(luminance("#ffffff"), 1.0);
-    testing.assertEqual(luminance("#000000"), 0.0);
-    testing.assertTrue(contrast("#000000", "#ffffff") > 20.99);
-    testing.assertEqual(contrast("#123456", "#abcdef"), contrast("#abcdef", "#123456"));
-    testing.assertEqual(contrast("#777777", "#777777"), 1.0);
-}
-
-/** A colour too faint is darkened on light ground and lightened on dark. */
-func testLegible() {
-    testing.assertEqual(legible("#000000", "#ffffff", 4.5), "#000000");
-    def dim as string init legible("#9aa0a6", "#f4f5f7", 4.5);
-    testing.assertNotEqual($dim, "#9aa0a6");
-    testing.assertTrue(contrast($dim, "#f4f5f7") >= 4.5);
-    testing.assertTrue(luminance($dim) < luminance("#9aa0a6"));
-    def lit as string init legible("#586e75", "#073642", 4.5);
-    testing.assertTrue(contrast($lit, "#073642") >= 4.5);
-    testing.assertTrue(luminance($lit) > luminance("#586e75"));
-}
-
-func testRgbHex() {
-    testing.assertEqual(rgbHex(Rgb{red: 1, green: 2, blue: 255}), "#0102ff");
-    testing.assertEqual(rgbHex(hexRgb("#A0b1C2")), "#a0b1c2");
 }
 
 /** Each highlight.js class maps to a colour; plain text and unknown classes to none. */
@@ -691,4 +653,52 @@ func testPicturesAreCappedByTheStageHeight() {
     testing.assertContains($rule, "max-height: calc(var(--stage-h) * 0.6px);");
     testing.assertContains($rule, "width: auto;");
     testing.assertFalse(strings.contains($rule, "max-height: 70%"));
+}
+
+/** A shared theme's mode is the view `theme` hands out, and the themes site is named. */
+func testViewAndSite() {
+    testing.assertEqual(view(themes.byName("ivy"), true), theme("ivy", "dark"));
+    testing.assertFalse(view(themes.byName("ivy"), false).dark);
+    testing.assertTrue(strings.startsWith(SITE, "https://"));
+}
+
+/** A theme setting ending in .toml is a house theme file; none is the default theme. */
+func testHouseFiles() {
+    testing.assertTrue(isHouseFile(" theme/house.toml "));
+    testing.assertFalse(isHouseFile("nordic"));
+    testing.assertEqual(noHouse().file, "");
+    testing.assertEqual(noHouse().theme.name, DEFAULT_THEME);
+    def h as House init noHouse();
+    $h.file = "house.toml";
+    $h.theme = themes.byName("ivy");
+    testing.assertEqual(house($h, "dark"), theme("ivy", "dark"));
+    testing.assertFalse(house($h, "auto").dark);
+}
+
+/** A theme's own fonts become @font-face rules with the file carried inside. */
+func testFontFaces() {
+    def faces as list of model.FontFace init [
+        model.FontFace{
+            family: "House",
+            file: "a.woff2",
+            weight: "100 900",
+            stretch: "",
+            style: "normal"
+        },
+        model.FontFace{family: "Gone", file: "b.ttf", weight: "", stretch: "", style: "italic"}
+    ];
+    def out as string init fontFaceCss($faces, {"a.woff2": "data:font/woff2;base64,AA=="});
+    testing.assertContains(
+        $out,
+        '@font-face { font-family: "House"; src: url("data:font/woff2;base64,AA==") ' +
+            'format("woff2");');
+    testing.assertContains($out, "font-weight: 100 900;");
+    testing.assertFalse(strings.contains($out, "Gone"));
+    testing.assertEqual(fontFaceCss($faces, {}), "");
+    testing.assertEqual(fontFormat("x.OTF"), "opentype");
+    testing.assertEqual(fontFormat("x.woff"), "woff");
+    testing.assertEqual(fontFormat("x.ttf"), "truetype");
+    testing.assertEqual(fontMediaType("x.woff2"), "font/woff2");
+    testing.assertEqual(fontMediaType("x.otf"), "font/otf");
+    testing.assertEqual(fontMediaType("x.ttf"), "font/ttf");
 }

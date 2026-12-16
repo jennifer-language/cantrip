@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.30.0
 
 /**
  * The command line: parse arguments, read the Markdown, write the outputs.
@@ -35,9 +35,11 @@ import "./htmlout.j" as htmlout;
 import "./pdfout.j" as pdfout;
 import "./highlight.j" as highlight;
 import "./plugin.j" as contract;
+import "@jennifer/themes/" as themes;
+import "@jennifer/themes/themefile.j" as themefile;
 
 /** The application version, and the version `--version` reports. */
-export def const VERSION as string init "0.11.0";
+export def const VERSION as string init "0.12.0";
 
 /** The command name, as installed on PATH. */
 export def const PROGRAM as string init "cantrip";
@@ -156,7 +158,12 @@ export func parser() as args.Parser {
         "o",
         "",
         "output path; for build, the path without an extension; for highlight, a directory");
-    $p = args.flag($p, "theme", "t", "", "theme name (default: the deck's own, else plain)");
+    $p = args.flag(
+        $p,
+        "theme",
+        "t",
+        "",
+        "theme name, or a theme file (.toml) (default: the deck's own, else plain)");
     $p = args.flag($p, "mode", "", "", "HTML: light, dark or auto (the system's) mode at start");
     $p = args.flag($p, "ratio", "r", "", "aspect ratio: 16:9, 16:10 or 4:3");
     $p = args.flag(
@@ -1138,6 +1145,88 @@ func note(verbose as bool, line as string) {
 }
 
 /**
+ * The house theme a build uses, read from its theme file, or `theme.noHouse()`
+ * when the theme is a shipped one.
+ *
+ * `--theme` wins over the front matter, as for a shipped theme. A theme file
+ * given on the command line is the reader's own choice and is read where the
+ * path leads. One named in the front matter comes with the deck, which may be
+ * somebody else's, so it is found the way pictures are (`locate`): inside the
+ * deck's directory only.
+ * @param deck {slides.Deck} the deck, for its `theme:`
+ * @param r {args.Result} the parsed command line, for `--theme`
+ * @param baseDir {string} the directory the first input file came from
+ * @return {theme.House} the house theme, `file` `""` for none
+ * @throws {Error} kind "cli" for a front-matter theme file that is missing or
+ *     outside the deck's directory, kind "theme" for an unusable theme file,
+ *     kind "limit" for a font over `MAX_IMAGE_BYTES`
+ */
+export func houseFor(deck as slides.Deck, r as args.Result, baseDir as string) as theme.House {
+    def given as string init strings.trim(args.asString($r, "theme"));
+    if ($given != "") {
+        if (not theme.isHouseFile($given)) {
+            return theme.noHouse();
+        }
+        return loadHouse($given);
+    }
+    def named as string init strings.trim($deck.theme);
+    if (not theme.isHouseFile($named)) {
+        return theme.noHouse();
+    }
+    def where as Located init locate($named, $baseDir);
+    if ($where.path == "") {
+        throw Error{
+            kind: "cli",
+            message: "theme file " + $named + ": " + $where.reason,
+            file: $named,
+            line: 0,
+            col: 0
+        };
+    }
+    return loadHouse($where.path);
+}
+
+/**
+ * Read a house theme: the theme file through the shared themes' loader (it
+ * extends `plain` when it names no theme), its stylesheet for slides, and its
+ * own font files, which the slideshow carries as `data:` URLs.
+ * @param file {string} the theme file
+ * @return {theme.House} the house theme
+ * @throws {Error} kind "theme" for an unusable theme file, kind "cli" for a
+ *     stylesheet that could end the page's `<style>`, kind "limit" for a font
+ *     over `MAX_IMAGE_BYTES`
+ */
+export func loadHouse(file as string) as theme.House {
+    def l as themefile.Loaded init themes.resolve($file, theme.DEFAULT_THEME);
+    def css as string init "";
+    def sheet as string init themefile.stylesheetFor($l, "slides");
+    if ($sheet != "") {
+        $css = fs.readString(path.join($l.dir, $sheet));
+        if (strings.contains(strings.lower($css), "</style")) {
+            throw Error{
+                kind: "cli",
+                message: "theme " + $file + ": stylesheet " + $sheet + " may not contain </style",
+                file: $file,
+                line: 0,
+                col: 0
+            };
+        }
+        $css = "\n/* the theme's own stylesheet */\n" + $css;
+    }
+    def urls as map of string to string init {};
+    for (def f in $l.faces) {
+        $urls[$f.file] = "data:" + theme.fontMediaType($f.file) + ";base64," +
+            encoding.toText("base64", readImage(path.join($l.dir, $f.file), $f.file));
+    }
+    return theme.House{
+        file: $file,
+        theme: $l.theme,
+        css: $css,
+        fonts: theme.fontFaceCss($l.faces, $urls)
+    };
+}
+
+/**
  * Find an image file beside the deck, refusing any path that leads out of it.
  *
  * A deck may come from somebody else, and the PDF it builds may be shared, so
@@ -1424,6 +1513,7 @@ export func renderHtmlIn(
 # line's, with the generated pictures and the favicon carried inside the page.
 func htmlOptionsIn(deck as slides.Deck, r as args.Result, root as string, baseDir as string) {
     def opts as htmlout.Options init htmlOptions($r);
+    $opts.house = houseFor($deck, $r, $baseDir);
     $opts.embedded = embeddedImages($deck, $root);
     $opts.favicon = faviconHref($deck, $baseDir);
     return $opts;
@@ -1539,6 +1629,7 @@ func layPdf(
     root as string,
     classes as map of string to string) {
     def opts as pdfout.Options init pdfOptions($r);
+    $opts.house = houseFor($deck, $r, $baseDir);
     $opts.images = loadImagesWith($deck, $baseDir, args.asBool($r, "verbose"), $root);
     $opts.classes = $classes;
     return pdfout.laidOut($deck, $opts);
@@ -1584,6 +1675,7 @@ export func writeHandoutWith(
     baseDir as string,
     root as string) as Written {
     def opts as pdfout.Options init pdfOptions($r);
+    $opts.house = houseFor($deck, $r, $baseDir);
     $opts.images = loadImagesWith($deck, $baseDir, args.asBool($r, "verbose"), $root);
     # Notes printed beside the slides are not printed under them as well.
     def beside as list of string init [];
@@ -1724,14 +1816,11 @@ export func report(deck as slides.Deck) as int {
 export func listThemes() as int {
     io.printf("themes (each light and dark):\n");
     for (def t in theme.all()) {
-        def name as string init $t.name;
-        def kind as string init "light";
-        if ($t.dark) {
-            $name = "";
-            $kind = "dark";
+        if (not $t.dark) {
+            io.printf("  %s|pad=16 %s\n", $t.name, $t.description);
         }
-        io.printf("  %s|pad=16 %s|pad=6 %s\n", $name, $kind, $t.description);
     }
+    io.printf("  (more about each: %s)\n", theme.SITE);
     io.printf("ratios:\n");
     for (def name in theme.ratios()) {
         def s as theme.Stage init theme.stage($name);

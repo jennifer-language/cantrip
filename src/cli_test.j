@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.30.0
 
 /**
  * White-box tests for the command line.
@@ -1690,4 +1690,76 @@ func testServeHandsOutMediaOnly() {
         testing.assertFalse(servable($no));
     }
     testing.assertTrue(lists.contains(SERVED_TYPES, ".png"));
+}
+
+# houseFailure builds a deck's house theme and returns the message it stops with.
+func houseFailure(deck as slides.Deck, argv as list of string, dir as string) {
+    try {
+        houseFor($deck, parsed($argv), $dir);
+    } catch (e) {
+        return $e.kind + ": " + $e.message;
+    }
+    return "";
+}
+
+/**
+ * A house theme named in the front matter is read beside the deck, with its
+ * slides stylesheet and its own fonts carried inside; `--theme` names one
+ * from the command line and wins.
+ */
+func testHouseThemes() {
+    def tmp as string init fs.makeTempDir();
+    defer fs.removeAll($tmp);
+    fs.mkdirAll(path.join($tmp, "fonts"));
+    fs.writeString(path.join($tmp, "fonts/a.woff2"), "font");
+    fs.writeString(path.join($tmp, "slides.css"), 'h2 { color: red; }');
+    fs.writeString(
+        path.join($tmp, "house.toml"),
+        "extends = \"nordic\"\n[light]\naccent = \"#aa0055\"\n" +
+            "[[font]]\nfamily = \"House\"\nfile = \"fonts/a.woff2\"\n" +
+            "[slides]\nstylesheet = \"slides.css\"\n");
+    def deck as slides.Deck init readDeck([
+        writeDeck($tmp, "---\ntheme: house.toml\n---\n# T\n", "t.md")
+    ]);
+    def h as theme.House init houseFor($deck, parsed(["html", "t.md"]), $tmp);
+    testing.assertTrue(strings.endsWith($h.file, "house.toml"));
+    testing.assertEqual($h.theme.light.accent, "#aa0055");
+    testing.assertContains($h.css, 'h2 { color: red; }');
+    testing.assertContains($h.fonts, "url(\"data:font/woff2;base64,Zm9udA==\")");
+    def page as string init renderHtmlIn($deck, parsed(["html", "t.md"]), "", $tmp);
+    testing.assertContains($page, "--accent: #aa0055;");
+    testing.assertContains($page, 'h2 { color: red; }');
+    # A shipped name on the command line wins over the deck's file.
+    testing.assertEqual(houseFor($deck, parsed(["html", "--theme", "ivy", "t.md"]), $tmp).file, "");
+    def given as theme.House init houseFor(
+        slides.parse("# T"),
+        parsed(["html", "--theme", path.join($tmp, "house.toml"), "t.md"]),
+        "");
+    testing.assertEqual($given.theme.light.accent, "#aa0055");
+    testing.assertEqual(loadHouse(path.join($tmp, "house.toml")).theme.name, "house");
+    testing.assertEqual(houseFor(slides.parse("# T"), parsed(["html", "t.md"]), $tmp).file, "");
+}
+
+/** A theme file from the front matter stays inside the deck's directory and must be usable. */
+func testHouseThemesRefused() {
+    def tmp as string init fs.makeTempDir();
+    defer fs.removeAll($tmp);
+    fs.mkdirAll(path.join($tmp, "talk"));
+    fs.writeString(path.join($tmp, "house.toml"), "extends = \"nordic\"\n");
+    fs.writeString(path.join($tmp, "talk/bad.toml"), "colour = \"#000\"\n");
+    fs.writeString(path.join($tmp, "talk/sheet.css"), "</style><script>x</script>");
+    fs.writeString(path.join($tmp, "talk/sneaky.toml"), "stylesheet = \"sheet.css\"\n");
+    def dir as string init path.join($tmp, "talk");
+    testing.assertContains(
+        houseFailure(slides.parse("---\ntheme: ../house.toml\n---\n# T"), ["html", "t.md"], $dir),
+        "cli: theme file ../house.toml: refused (outside the deck's directory)");
+    testing.assertContains(
+        houseFailure(slides.parse("---\ntheme: nope.toml\n---\n# T"), ["html", "t.md"], $dir),
+        "cli: theme file nope.toml: not found");
+    testing.assertContains(
+        houseFailure(slides.parse("---\ntheme: bad.toml\n---\n# T"), ["html", "t.md"], $dir),
+        "theme: theme ");
+    testing.assertContains(
+        houseFailure(slides.parse("---\ntheme: sneaky.toml\n---\n# T"), ["html", "t.md"], $dir),
+        "may not contain </style");
 }

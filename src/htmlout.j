@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-version: >=0.30.0
 
 /**
  * Render a deck as one self-contained HTML slideshow.
@@ -64,6 +64,8 @@ export def const DEFAULT_TRANSITION as string init "fade";
  *     a slide's image target, as the Markdown writes it, to the `data:` URL
  *     that replaces it. The caller fills it with the files plugins generated,
  *     so the slideshow stays one file.
+ * @field house {theme.House} a house theme the caller read from a theme file,
+ *     used instead of `theme` when its `file` is set (`theme.noHouse()` for none)
  */
 export def struct Options {
     theme as string,
@@ -82,7 +84,8 @@ export def struct Options {
     notesPlace as string,
     notesTitle as string,
     favicon as string,
-    embedded as map of string to string
+    embedded as map of string to string,
+    house as theme.House
 };
 
 /**
@@ -126,7 +129,8 @@ export func defaults() as Options {
         notesPlace: "",
         notesTitle: "",
         favicon: "",
-        embedded: {}
+        embedded: {},
+        house: theme.noHouse()
     };
 }
 
@@ -293,6 +297,9 @@ export func pickMode(deck as slides.Deck, opts as Options) as string {
  * @throws {Error} kind "theme" when the theme or the mode is unknown
  */
 export func pickTheme(deck as slides.Deck, opts as Options) as theme.Theme {
+    if ($opts.house.file != "") {
+        return theme.house($opts.house, pickMode($deck, $opts));
+    }
     return theme.theme(themeName($deck, $opts), pickMode($deck, $opts));
 }
 
@@ -773,8 +780,33 @@ export func headWith(
     name as string,
     s as theme.Stage,
     favicon as string) as string {
-    def light as theme.Theme init theme.theme($name, "light");
-    def dark as theme.Theme init theme.theme($name, "dark");
+    return headOf($deck, theme.theme($name, "light"), theme.theme($name, "dark"), $s, $favicon, "");
+}
+
+# headIn is the head for the options: the house theme's palettes, fonts and
+# stylesheet when there is one, else the named theme's.
+func headIn(deck as slides.Deck, opts as Options, s as theme.Stage) {
+    if ($opts.house.file == "") {
+        return headWith($deck, themeName($deck, $opts), $s, $opts.favicon);
+    }
+    return headOf(
+        $deck,
+        theme.house($opts.house, "light"),
+        theme.house($opts.house, "dark"),
+        $s,
+        $opts.favicon,
+        $opts.house.fonts + $opts.house.css);
+}
+
+# headOf writes the head for a theme's two palettes; `extra` is CSS that follows
+# the generated stylesheet (a house theme's fonts and own rules).
+func headOf(
+    deck as slides.Deck,
+    light as theme.Theme,
+    dark as theme.Theme,
+    s as theme.Stage,
+    favicon as string,
+    extra as string) {
     def title as string init $deck.title;
     if (strings.trim($title) == "") {
         $title = locale.words(language($deck)).untitled;
@@ -805,7 +837,7 @@ export func headWith(
     if ($favicon != "") {
         $out = $out + "<link rel=\"icon\" href=\"" + attrValue($favicon) + "\">";
     }
-    $out = $out + "<style>" + theme.css($light, $dark, $s) + "</style></head>";
+    $out = $out + "<style>" + theme.css($light, $dark, $s) + $extra + "</style></head>";
     return $out;
 }
 
@@ -921,7 +953,6 @@ export func render(deck as slides.Deck, opts as Options) as string {
  * @throws {Error} kind "highlight" when the deck's `highlight:` is not true or false
  */
 export func renderWith(deck as slides.Deck, opts as Options) as Rendered {
-    def name as string init themeName($deck, $opts);
     def mode as string init pickMode($deck, $opts);
     def s as theme.Stage init pickStage($deck, $opts);
     def motion as string init pickTransition($deck, $opts);
@@ -934,7 +965,7 @@ export func renderWith(deck as slides.Deck, opts as Options) as Rendered {
     def parts as list of string init [];
     $parts[] = "<!doctype html>";
     $parts[] = "<html lang=\"" + attrValue(language($deck)) + "\" data-mode=\"" + $mode + "\">";
-    $parts[] = headWith($deck, $name, $s, $opts.favicon);
+    $parts[] = headIn($deck, $opts, $s);
     $parts[] = "<body><div id=\"cantrip-progress\"></div>";
     $parts[] = "<main id=\"cantrip-deck\" data-w=\"" + convert.toString($s.width) + "\" data-h=\"" +
         convert.toString($s.height) + "\" data-transition=\"" + $motion + "\"" +
