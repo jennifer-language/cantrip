@@ -53,7 +53,7 @@ slide format, the themes, the slideshow, and the page geometry.
 ## See one
 
 `examples/sample.md` is a worked deck that documents the format by being it.
-The published copy is built from that file on every push:
+The published copy is built from that file with every release:
 
 - [the slideshow](https://cantrip.jennifer-lang.dev/sample.html) - press
   <kbd>?</kbd> for the shortcuts, <kbd>o</kbd> for the overview

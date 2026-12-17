@@ -138,7 +138,11 @@ jobs:
   pages:
     name: Publish the book
     needs: [check, build]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # On a release tag only, as Grimoire's site: the manual a reader finds
+    # describes the version they can install, not whatever main holds. Plain
+    # N.N.N; a pre-release tag (N.N.N-rc.1) builds a release but leaves the
+    # site as it is.
+    if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -152,7 +152,7 @@ a [Grimoire](https://grimoire.jennifer-lang.dev/) book, built with
 
 ## Example presentations
 
-`examples/sample.md` is built and published on every push:
+`examples/sample.md` is built and published with every release:
 
 | Deck | Theme, transition | About |
 | --- | --- | --- |
