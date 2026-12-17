@@ -117,6 +117,8 @@ jobs:
         run: |
           set -eux
           git clone --depth 1 https://github.com/jennifer-language/grimoire.git /tmp/grimoire
+          # Grimoire's themes are a deck it vendors at its own pinned commit.
+          /tmp/grimoire/scripts/vendor.sh
           /tmp/grimoire/bin/grimoire build --config grimoire.toml --pdf
           test -s docs-site/index.html
 
@@ -167,6 +169,8 @@ jobs:
         run: |
           set -eux
           git clone --depth 1 https://github.com/jennifer-language/grimoire.git /tmp/grimoire
+          # Grimoire's themes are a deck it vendors at its own pinned commit.
+          /tmp/grimoire/scripts/vendor.sh
           /tmp/grimoire/bin/grimoire build --config grimoire.toml --pdf --out docs-site/docs
           ./bin/cantrip build examples/sample.md --out docs-site/sample
           cp -R landing/. docs-site/
