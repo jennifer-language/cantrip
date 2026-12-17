@@ -247,7 +247,7 @@ func testMatchesTheSharedThemes() {
         testing.assertEqual($light.description, $shared.description);
         testing.assertEqual($dark.printCodeBg, $light.printCodeBg);
     }
-    testing.assertEqual(theme("nordic", "light").accent, "#5e81ac");
+    testing.assertEqual(theme("nordic", "light").accent, "#5476a1");
     testing.assertEqual(theme("nordic", "dark").background, "#2e3440");
     testing.assertTrue(strings.startsWith(theme("terminal", "light").bodyFont, "SFMono"));
     testing.assertTrue(strings.startsWith(theme("grimoire", "light").headingFont, "Iowan"));
