@@ -1,4 +1,4 @@
-# Cantrip
+# Jennifer's Cantrip
 
 Turn a Markdown file into a self-contained HTML slideshow **and** a PDF.
 Written in [Jennifer](https://jennifer-lang.dev/).

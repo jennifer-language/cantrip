@@ -1,4 +1,4 @@
-# Cantrip
+# Jennifer's Cantrip
 
 `cantrip` turns a Markdown file into two things: a self-contained HTML
 slideshow you present from a browser, and a PDF you hand out or print.
