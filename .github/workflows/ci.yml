@@ -161,18 +161,62 @@ jobs:
       - name: Vendor the decks
         run: ./scripts/vendor.sh
 
+      # The manual lives under /docs/; the root is a landing page presenting
+      # Cantrip (landing/), with the sample deck beside it.
       - name: Build the book and the example deck
         run: |
           set -eux
           git clone --depth 1 https://github.com/jennifer-language/grimoire.git /tmp/grimoire
-          /tmp/grimoire/bin/grimoire build --config grimoire.toml --pdf
+          /tmp/grimoire/bin/grimoire build --config grimoire.toml --pdf --out docs-site/docs
           ./bin/cantrip build examples/sample.md --out docs-site/sample
+          cp -R landing/. docs-site/
+          mv docs-site/docs/CNAME docs-site/CNAME
+
+      # The manual was at the root until it moved to /docs/. Every page it had
+      # there keeps working as a redirect page (Pages cannot send a real
+      # redirect), by a relative URL; the PDF gets a copy at its old address. A
+      # landing file of the same name (index.html) wins.
+      - name: Redirect the manual's old addresses
+        run: |
+          set -eu
+          (cd docs-site/docs && find . -name '*.html' -type f) | sed 's|^\./||' | while IFS= read -r rel; do
+            dest=docs-site/$rel
+            [ -e "$dest" ] && continue
+            up=$(printf '%s' "$rel" | sed 's|[^/]*$||; s|[^/]*/|../|g')
+            url=${up}docs/$rel
+            mkdir -p "$(dirname "$dest")"
+            cat > "$dest" <<EOF
+          <!doctype html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <title>Moved</title>
+          <link rel="canonical" href="$url">
+          <meta http-equiv="refresh" content="0; url=$url">
+          <meta name="robots" content="noindex">
+          </head>
+          <body>
+          <p>This page moved: <a href="$url">$url</a></p>
+          </body>
+          </html>
+          EOF
+          done
+          for pdf in docs-site/docs/*.pdf; do
+            [ -e "$pdf" ] || continue
+            [ -e "docs-site/$(basename "$pdf")" ] || cp "$pdf" docs-site/
+          done
 
       # A Pages deployment publishes exactly what the artifact holds, so a
       # build that dropped docs/CNAME would quietly unbind
       # cantrip.jennifer-lang.dev and leave the site on github.io.
-      - name: The site keeps its domain
-        run: grep -qx 'cantrip.jennifer-lang.dev' docs-site/CNAME
+      - name: The site keeps its domain, its landing page and its manual
+        run: |
+          set -eux
+          grep -qx 'cantrip.jennifer-lang.dev' docs-site/CNAME
+          grep -q 'href="docs/"' docs-site/index.html
+          test -s docs-site/docs/index.html
+          test -s docs-site/sample.html
+          grep -q 'url=docs/usage.html' docs-site/usage.html
 
       # The teaching talks moved to the academy. Their old addresses,
       # /cantrip/<talk>/, keep working as redirect pages; Pages cannot send a
