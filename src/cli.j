@@ -39,7 +39,7 @@ import "@jennifer/themes/" as themes;
 import "@jennifer/themes/themefile.j" as themefile;
 
 /** The application version, and the version `--version` reports. */
-export def const VERSION as string init "0.12.0";
+export def const VERSION as string init "0.13.0";
 
 /** The command name, as installed on PATH. */
 export def const PROGRAM as string init "cantrip";
