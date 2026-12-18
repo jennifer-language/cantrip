@@ -560,6 +560,11 @@ func located(name as string, baseDir as string, program as bool, out as contract
 /**
  * Work out the program or module one configured plugin would run.
  *
+ * A table that sets no `command`, `module` or `args` and names a preprocessor
+ * that ships with Cantrip (`contract.SHIPPED`) loads it from the vendored
+ * `@jennifer/plugins` deck, before anything on `PATH`, as Grimoire looks beside
+ * itself first.
+ *
  * A command with a `/` in it is a path, relative to the deck's directory, and
  * is used as written; a bare name is looked for on `PATH`. A table that sets
  * no `command` tries `cantrip-NAME`, then `grimoire-NAME` (`contract.candidates`).
@@ -587,6 +592,13 @@ export func resolve(spec as contract.Plugin, baseDir as string) as contract.Reso
         $out.command = $spec.module;
         $out.mode = contract.MODULE;
         return located($spec.module, $baseDir, false, $out);
+    }
+    if ($spec.command == "cantrip-" + $spec.name and len($spec.args) == 0 and
+        lists.contains(contract.SHIPPED, $spec.name)) {
+        $out.path = contract.SHIPPED_FROM + $spec.name + ".j";
+        $out.origin = contract.SHIPS;
+        $out.mode = contract.MODULE;
+        return $out;
     }
     for (def command in contract.candidates($spec)) {
         def found as contract.Resolved init located($command, $baseDir, true, $out);

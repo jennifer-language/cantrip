@@ -14,6 +14,8 @@
  */
 
 use testing;
+
+import "@jennifer/plugins/plugins.j" as deckplugins;
 use maps;
 use encoding;
 use os;
@@ -1525,6 +1527,45 @@ func testJenniferTinyRunsModulePlugins() {
     def prog as os.Result init tinyRun(["html", $target]);
     testing.assertEqual($prog.exitCode, FAILED);
     testing.assertContains($prog.stderr, "preprocessor prog: this interpreter cannot run programs");
+}
+
+/** A table naming a shipped preprocessor loads it from the vendored deck. */
+func testAShippedPreprocessorRunsInProcess() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    def target as string init writeDeck($dir, "# Liftoff :rocket:\n", "talk.md");
+    fs.writeString(path.join($dir, "cantrip.toml"), "[preprocessor.emoji]\n");
+    def r as contract.Resolved init plan($dir)[0];
+    testing.assertEqual($r.mode, contract.MODULE);
+    testing.assertEqual($r.origin, contract.SHIPS);
+    testing.assertEqual($r.path, "@jennifer/plugins/emoji.j");
+    testing.assertEqual(len(contract.concerns([$r])), 0);
+    testing.assertEqual(run(["cantrip", "html", $target, "-q"]), OK);
+    def page as string init fs.readString(path.join($dir, "talk.html"));
+    testing.assertContains($page, convert.fromCodepoint(0x1F680));
+    testing.assertFalse(strings.contains($page, ":rocket:"));
+}
+
+/** A `command` or `args` means a program, so the shipped module is not used. */
+func testAShippedNameWithACommandOrArgsIsAProgram() {
+    def dir as string init fs.realpath(fs.makeTempDir());
+    defer fs.removeAll($dir);
+    writeDeck($dir, "# Talk\n", "talk.md");
+    fs.writeString(
+        path.join($dir, "cantrip.toml"),
+        "[preprocessor.emoji]\n" + 'command = "./tools/my-emoji"' + "\n");
+    testing.assertEqual(plan($dir)[0].origin, contract.NOWHERE);
+    fs.writeString(
+        path.join($dir, "cantrip.toml"),
+        "[preprocessor.emoji]\n" + 'args = ["--fast"]' + "\n");
+    def r as contract.Resolved init plan($dir)[0];
+    testing.assertEqual($r.mode, contract.PROGRAM);
+    testing.assertFalse($r.origin == contract.SHIPS);
+}
+
+/** `contract.SHIPPED` is the vendored deck's own list of its preprocessors. */
+func testTheShippedListIsTheDeck() {
+    testing.assertEqual(contract.SHIPPED, deckplugins.PREPROCESSORS);
 }
 
 /** --no-plugins builds the deck as written, cantrip.toml unread. */

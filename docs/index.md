@@ -32,9 +32,9 @@ is the artifact that gets printed; a slide that outgrows its page continues onto
 the next, and the tool says so rather than letting you find out on a projector.
 
 **Plugins** extend a deck before it renders: diagrams drawn from a `mermaid`
-fence, maths typeset by KaTeX, anything a program can do to Markdown. Cantrip
-speaks Grimoire's plugin contract, so Grimoire's preprocessors - such as
-`grimoire-mermaid` and `grimoire-katex` - run over a deck unchanged. A deck
+fence, maths typeset by KaTeX, anything a program can do to Markdown. Nine
+ship with Cantrip, the same preprocessors Grimoire ships, `mermaid` and `katex`
+among them; any other plugin written for Grimoire runs over a deck unchanged. A deck
 names them in [`cantrip.toml`](plugins.md); nothing runs that the file does not name.
 
 ## What it is built on

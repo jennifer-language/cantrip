@@ -13,15 +13,29 @@ rewritten Markdown as a JSON reply, in one of two ways:
 The request and the reply are the same in both modes, and go through the same
 checks.
 
-Cantrip speaks [Grimoire's plugin contract](https://grimoire.jennifer-lang.dev/plugins.html),
+Cantrip speaks [Grimoire's plugin contract](https://grimoire.jennifer-lang.dev/docs/plugins.html),
 api 1, unchanged. Each file of a deck is a chapter, so a preprocessor written
 for Grimoire runs over a deck as it is, and one written for Cantrip runs over a
-book. Two that work today:
+book.
+
+Nine ship with Cantrip, the same modules Grimoire ships, from the
+[`@jennifer/plugins`](https://github.com/jennifer-language/shared-plugins) deck:
 
 | | |
 | - | - |
-| [`grimoire-mermaid`](https://github.com/mplx/grimoire-mermaid) | draws a `mermaid` fence as a picture |
-| [`grimoire-katex`](https://github.com/mplx/grimoire-katex) | typesets `` $`...`$ `` and a `math` fence as MathML |
+| `include` | pulls a file, or a range of its lines, into a slide |
+| `macros` | replaces `{{ version }}` and the other values the table sets |
+| `emoji` | turns `:rocket:` into the character |
+| `figure` | writes a picture's caption under it |
+| `glossary` | links a term's first use to its definition |
+| `apiref` | writes reference pages from Jennifer docblocks |
+| `lastmod` | adds a `Last updated` line from git; needs the default `jennifer` |
+| `mermaid` | draws a `mermaid` fence as a picture; needs a Mermaid renderer (`merman-cli` or `mmdr`) |
+| `katex` | typesets `` $`...`$ `` and a `math` fence as MathML; needs `katex` |
+
+Their settings are in [Grimoire's manual](https://grimoire.jennifer-lang.dev/docs/plugins.html#what-ships).
+`lastmod`, `mermaid` and `katex` start a program, so they need the default
+`jennifer`.
 
 Cantrip runs **preprocessors** only. Grimoire's renderers (a sitemap, an EPUB, a
 feed) are about books, and a `[renderer.NAME]` table is refused rather than
@@ -36,15 +50,17 @@ enough:
 [preprocessor.mermaid]
 ```
 
-That runs `cantrip-mermaid`, and when there is no such program,
-`grimoire-mermaid`: a plugin is found by name on `PATH`. Set `command` for
+A table naming one that ships (`[preprocessor.emoji]`) with no `command`,
+`module` or `args` loads it in-process, before anything on `PATH`. Any other
+name runs `cantrip-NAME`, and when there is no such program, `grimoire-NAME`:
+a plugin is found by name on `PATH`. Set `command` for
 anything else, and `args` for arguments that come before the request:
 
 ```toml
-[preprocessor.katex]
-command = "./tools/grimoire-katex"
+[preprocessor.shout]
+command = "./tools/shout"
 args = ["--strict"]
-inline = true
+level = 3
 ```
 
 A `command` with a `/` in it is a path, relative to the deck's directory, used
@@ -63,8 +79,7 @@ table sets `command` or `module`, not both.
 
 A program found as `cantrip-NAME` or `grimoire-NAME` whose own directory (its
 symlinks resolved) also holds `NAME.j` exporting `reply` runs as that module.
-Grimoire ships its plugins that way, a launcher beside its module, so an
-installed `grimoire-emoji` runs in-process without any setting. Finding out
+Grimoire ships its renderers that way, a launcher beside its module. Finding out
 whether `NAME.j` exports `reply` loads it, which runs its constant
 initialisers. A `NAME.j` without `reply`, or one that does not load, leaves the
 launcher to run as a program.
@@ -86,7 +101,8 @@ non-zero stops the build, and its standard error is reported; a module whose
 `reply` throws stops it too, with the message and the place it was thrown:
 
 ```
-cantrip: preprocessor katex: exited 1: grimoire-katex: talk.md:12: unclosed math fence
+cantrip: preprocessor shout: exited 1: shout: talk.md:12: unclosed quote
+cantrip: preprocessor katex: talk.md:3: KaTeX parse error: Unexpected end of input in a macro argument, expected '}' at end of input: \frac{1}{ (at talk.md:3)
 cantrip: preprocessor emoji: talk.md:1: unknown shortcode :zz: (at /home/ada/talk/emoji.j:2)
 ```
 
@@ -111,9 +127,9 @@ cantrip build -v talk.md    # the same path, printed as each one starts
 ```
 
 ```
-preprocessor  mermaid  ->  /usr/bin/grimoire-mermaid  (found on PATH)
-preprocessor  katex    ->  /home/ada/talk/tools/grimoire-katex  (in this deck)
-preprocessor  emoji    ->  /usr/share/grimoire/plugins/emoji.j  (module, found on PATH)
+preprocessor  mermaid  ->  @jennifer/plugins/mermaid.j  (module, ships with Cantrip)
+preprocessor  shout    ->  /home/ada/talk/tools/shout  (in this deck)
+preprocessor  quote    ->  /usr/local/lib/quote/quote.j  (module, found on PATH)
 ```
 
 A plugin whose program came from `PATH`, or from outside the deck's directory,
@@ -142,7 +158,7 @@ own that Cantrip creates empty for each build, and a slide links them as
   the HTML stays one file that works offline. Pictures you add yourself stay
   relative links, as before.
 - The **PDF** draws the PNG beside an SVG, because it draws no SVG;
-  `grimoire-mermaid` writes both unless `png = false`.
+  `mermaid` writes both unless `png = false`.
 
 The directory is removed when the build ends, so nothing from an earlier build
 is left over. `_generated` is reserved while any preprocessor is configured: a
@@ -153,7 +169,7 @@ fix is to rename it.
 
 A `<math>` element in the MathML namespace reaches the slideshow as markup,
 inline in a paragraph or as a block of its own, with or without `--raw-html`.
-That is what `grimoire-katex` writes. An element is taken as MathML only when
+That is what `katex` writes. An element is taken as MathML only when
 it passes every check below; anything else is raw HTML, escaped unless
 `--raw-html` says otherwise.
 
@@ -175,7 +191,7 @@ inline maths, centred on its own lines for display maths.
 ## Writing one
 
 The request and the reply are Grimoire's, described in full in
-[Grimoire's plugin chapter](https://grimoire.jennifer-lang.dev/plugins.html#writing-one).
+[Grimoire's plugin chapter](https://grimoire.jennifer-lang.dev/docs/plugins.html#writing-one).
 A program reads the request on standard input and writes the reply to standard
 output. A module exports
 

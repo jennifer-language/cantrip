@@ -7,7 +7,7 @@
  * output in the form that output can use.
  *
  * Maths reaches a deck as a `<math>` element in the MathML namespace, written by
- * a preprocessor (such as `grimoire-katex`) or by hand: as an HTML block for
+ * a preprocessor (such as the `katex` that ships) or by hand: as an HTML block for
  * display maths, and as inline HTML inside a paragraph. The parser gives the
  * inline form back as a run of `html_inline` tags with text nodes between them,
  * so a run from an opening `<math` to its `</math>` is put back together here.

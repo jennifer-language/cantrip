@@ -15,10 +15,14 @@ manual = "https://cantrip.jennifer-lang.dev/"
 [engines]
 jennifer = ">=0.30.0"
 
-# The themes shared with grimoire and lore: never published to the registry,
-# so they come from their repository. `jvc install` vendors them into vendor/.
+# The themes and the preprocessors shared with grimoire and lore: never
+# published to the registry, so they come from their repositories. `jvc
+# install` vendors them into vendor/. The plugins deck declares `exec` for its
+# `lastmod`, a module Cantrip loads only when a deck names it.
 [decks]
+"@jennifer/plugins" = "^0.1.0"
 "@jennifer/themes" = "^0.2.0"
 
 [sources]
+"@jennifer/plugins" = "https://git.jennifer-lang.dev/jennifer-language/shared-plugins.git"
 "@jennifer/themes" = "https://git.jennifer-lang.dev/jennifer-language/shared-themes.git"

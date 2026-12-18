@@ -408,3 +408,19 @@ func testTheOriginWords() {
     testing.assertEqual(IN_DECK, "in this deck");
     testing.assertEqual(NOWHERE, "not found");
 }
+
+/** A shipped preprocessor is a module of the deck, and worth no warning. */
+func testAShippedPreprocessorIsNoConcern() {
+    testing.assertTrue(lists.contains(SHIPPED, "emoji"));
+    testing.assertFalse(lists.contains(SHIPPED, "pluginkit"));
+    def r as Resolved init Resolved{
+        name: "emoji",
+        command: "cantrip-emoji",
+        args: [],
+        path: SHIPPED_FROM + "emoji.j",
+        origin: SHIPS,
+        mode: MODULE
+    };
+    testing.assertEqual(len(concerns([$r])), 0);
+    testing.assertContains(listing([$r])[0], "ships with Cantrip");
+}

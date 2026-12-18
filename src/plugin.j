@@ -15,8 +15,8 @@
  *
  * The contract is Grimoire's on purpose. A deck is described the way Grimoire
  * describes a book - each input file is a chapter - so a Grimoire
- * preprocessor such as `grimoire-katex` or `grimoire-mermaid` runs over a deck
- * unchanged, and a plugin written for Cantrip runs over a book.
+ * preprocessor runs over a deck unchanged (the nine that ship are Grimoire's,
+ * from the `@jennifer/plugins` deck), and a plugin written for Cantrip runs over a book.
  *
  *     {"api": 1, "kind": "preprocessor", "features": ["files", "mathml"],
  *      "book": {"title": ..., "description": "", "authors": [...],
@@ -68,6 +68,29 @@ export def const ON_PATH as string init "found on PATH";
 
 /** A program that was not found at all. */
 export def const NOWHERE as string init "not found";
+
+/** A preprocessor that ships with Cantrip, from the `@jennifer/plugins` deck. */
+export def const SHIPS as string init "ships with Cantrip";
+
+/**
+ * The preprocessors that ship with Cantrip: the modules of the vendored
+ * `@jennifer/plugins` deck that Grimoire ships too. A table naming one with no
+ * `command`, `module` or `args` loads it in-process.
+ */
+export def const SHIPPED as list of string init [
+    "apiref",
+    "emoji",
+    "figure",
+    "glossary",
+    "include",
+    "katex",
+    "lastmod",
+    "macros",
+    "mermaid"
+];
+
+/** Where a shipped preprocessor's module is, as `plugin.load` takes it. */
+export def const SHIPPED_FROM as string init "@jennifer/plugins/";
 
 /** A plugin run as a program: the request on stdin, the reply on stdout. */
 export def const PROGRAM as string init "program";
@@ -158,8 +181,8 @@ export def struct Chapter {
  * @field args {list of string} the arguments that come before the request
  * @field path {string} the program or module that will run, "" when nothing
  *   was found
- * @field origin {string} where it came from: `IN_DECK`, `OUTSIDE`, `ON_PATH`
- *   or `NOWHERE`
+ * @field origin {string} where it came from: `SHIPS`, `IN_DECK`, `OUTSIDE`,
+ *   `ON_PATH` or `NOWHERE`
  * @field mode {string} `PROGRAM` or `MODULE`
  */
 export def struct Resolved {
@@ -429,7 +452,7 @@ func settingsOf(doc as toml.Value, ptr as string, file as string) {
  *
  * A table that sets no `command` runs `cantrip-NAME`, and when there is no such
  * program, `grimoire-NAME`: the plugins written for Grimoire speak the same
- * contract, so `[preprocessor.mermaid]` finds an installed `grimoire-mermaid`.
+ * contract, so `[preprocessor.NAME]` finds an installed `grimoire-NAME`.
  * A `command` the table sets is tried alone; a table that sets `module` runs
  * no command.
  * @param spec {Plugin} the configured plugin
@@ -653,7 +676,7 @@ export func wanted(r as Resolved) as string {
 export func concerns(plan as list of Resolved) as list of string {
     def out as list of string;
     for (def r in $plan) {
-        if ($r.origin == IN_DECK) {
+        if ($r.origin == IN_DECK or $r.origin == SHIPS) {
             continue;
         }
         if ($r.origin == NOWHERE) {
