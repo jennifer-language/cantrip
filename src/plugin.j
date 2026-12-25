@@ -261,13 +261,13 @@ export func jsonOf(doc as toml.Value, ptr as string) as string {
 }
 
 # finiteJson is a TOML float as JSON. TOML has `inf` and `nan`, which JSON and
-# Jennifer have not: `toml.asFloat` refuses them with kind "runtime", and that
-# becomes a "plugin" error naming the key.
+# Jennifer have not: `toml.asFloat` refuses them with kind "toml" ("runtime"
+# before 0.31.0), and that becomes a "plugin" error naming the key.
 func finiteJson(doc as toml.Value, ptr as string) {
     try {
         return json.encode(toml.asFloat($doc, $ptr));
     } catch (e) {
-        if ($e.kind != "runtime") {
+        if ($e.kind != "toml" and $e.kind != "runtime") {
             throw $e;
         }
     }
