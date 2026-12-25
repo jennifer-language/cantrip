@@ -1480,14 +1480,20 @@ func testAModulePluginsErrorsNameIt() {
 }
 
 # tinyRun runs bin/cantrip under jennifer-tiny, or returns exit code -1 when
-# there is no jennifer-tiny or no launcher to run.
+# there is no jennifer-tiny or no launcher to run. A jennifer-tiny of another
+# release than this interpreter runs without $JENNIFER_SYSMODDIR, on the standard
+# library installed with it: it would refuse this one's.
 func tinyRun(argv as list of string) {
     def tiny as string init onPath("jennifer-tiny");
     def launcher as string init path.join(os.cwd(), "bin/cantrip");
     if ($tiny == "" or not fs.isFile($launcher)) {
         return os.Result{exitCode: -1, stdout: "", stderr: ""};
     }
-    def full as list of string init [$tiny, "run", $launcher];
+    def full as list of string init [];
+    if (strings.trim(os.run([$tiny, "version"]).stdout) != meta.VERSION) {
+        $full = ["env", "-u", "JENNIFER_SYSMODDIR"];
+    }
+    $full = lists.concat($full, [$tiny, "run", $launcher]);
     for (def a in $argv) {
         $full[] = $a;
     }
