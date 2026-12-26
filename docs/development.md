@@ -185,8 +185,7 @@ grimoire build --config grimoire.toml --pdf  # the site plus a printable book
 grimoire serve --config grimoire.toml        # preview on :8080
 ```
 
-Grimoire 0.8.0 needs Jennifer 0.29.0 or newer; `cantrip` itself and
-Grimoire's `main` need 0.30.0.
+Grimoire's `main` needs Jennifer 0.31.0 or newer, as `cantrip` itself does.
 Any `-dev` build bypasses the floor.
 
 ## Releasing

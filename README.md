@@ -82,7 +82,7 @@ names them in `cantrip.toml`; nothing runs that the file does not name.
 jvc app install https://github.com/jennifer-language/cantrip
 ```
 
-Needs the Jennifer interpreter, 0.30.0 or newer. Its one dependency is
+Needs the Jennifer interpreter, 0.31.0 or newer. Its one dependency is
 `@jennifer/themes`, the themes it shares with Grimoire and lore, which
 `jvc app install` vendors with it; everything else ships with the interpreter.
 Building a deck
