@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.30.0
+# pragma-jennifer-version: >=0.31.0
 
 /**
  * Render a deck as one self-contained HTML slideshow.
@@ -703,7 +703,7 @@ func sectionPart(slide as slides.Slide, total as int, opts as Options, words as 
     }
     if ($opts.notes and $slide.notes != "") {
         $out = $out + "<div class=\"cantrip-slide-notes\" hidden>" +
-            keyCaps(markdown.toHtmlWith($slide.notes, markdown.HtmlOptions{allowRawHtml: false})) +
+            keyCaps(markdown.toHtml($slide.notes, markdown.HtmlOptions{allowRawHtml: false})) +
             "</div>";
     }
     return Rendered{html: $out + "</section>", classes: $inner.classes};
