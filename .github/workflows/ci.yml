@@ -22,6 +22,8 @@ env:
   # Not named JENNIFER: scripts/check.sh reads that as the path of the
   # interpreter to run.
   JENNIFER_REF: "0.31.1"
+  # The Grimoire release that builds the manual.
+  GRIMOIRE_REF: "0.12.1"
 
 jobs:
   check:
@@ -116,7 +118,8 @@ jobs:
         continue-on-error: true
         run: |
           set -eux
-          git clone --depth 1 https://github.com/jennifer-language/grimoire.git /tmp/grimoire
+          git clone --depth 1 --branch "$GRIMOIRE_REF" \
+            https://github.com/jennifer-language/grimoire.git /tmp/grimoire
           # Grimoire's themes are a deck it vendors at its own pinned commit.
           /tmp/grimoire/scripts/vendor.sh
           /tmp/grimoire/bin/grimoire build --config grimoire.toml --pdf
@@ -172,7 +175,8 @@ jobs:
       - name: Build the book and the example deck
         run: |
           set -eux
-          git clone --depth 1 https://github.com/jennifer-language/grimoire.git /tmp/grimoire
+          git clone --depth 1 --branch "$GRIMOIRE_REF" \
+            https://github.com/jennifer-language/grimoire.git /tmp/grimoire
           # Grimoire's themes are a deck it vendors at its own pinned commit.
           /tmp/grimoire/scripts/vendor.sh
           /tmp/grimoire/bin/grimoire build --config grimoire.toml --pdf --out docs-site/docs

@@ -185,8 +185,10 @@ grimoire build --config grimoire.toml --pdf  # the site plus a printable book
 grimoire serve --config grimoire.toml        # preview on :8080
 ```
 
-Grimoire's `main` needs Jennifer 0.31.1 or newer, as `cantrip` itself does.
-Any `-dev` build bypasses the floor.
+CI builds it with the Grimoire release that `GRIMOIRE_REF` names in
+`.github/workflows/ci.yml`. Grimoire needs Jennifer 0.31.1 or newer, as
+`cantrip` itself does. Any `-dev` build
+bypasses the floor.
 
 ## Releasing
 
