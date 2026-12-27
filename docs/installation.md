@@ -2,7 +2,7 @@
 
 ## What you need first
 
-The [Jennifer interpreter](https://jennifer-lang.dev/), **0.31.0 or newer**,
+The [Jennifer interpreter](https://jennifer-lang.dev/), **0.31.1 or newer**,
 the release CI tests on, and the one the shared themes (`@jennifer/themes`)
 need.
 `deck.toml` declares that floor, so `jvc check` will tell you if the

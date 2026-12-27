@@ -13,7 +13,8 @@ homepage = "https://github.com/jennifer-language/cantrip"
 manual = "https://cantrip.jennifer-lang.dev/"
 
 [engines]
-jennifer = ">=0.31.0"
+# 0.31.1 for `fs.walk` below `.` or `./x` (the apiref plugin).
+jennifer = ">=0.31.1"
 
 # The themes and the preprocessors shared with grimoire and lore: never
 # published to the registry, so they come from their repositories. `jvc
