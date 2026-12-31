@@ -24,7 +24,7 @@ import "markdown.j" as markdown;
 import "doctree.j" as doctree;
 import "./slides.j" as slides;
 import "./theme.j" as theme;
-import "./highlight.j" as highlight;
+import "@jennifer/themes/highlight.j" as highlight;
 import "./mathml.j" as mathml;
 import "./locale.j" as locale;
 
@@ -375,7 +375,7 @@ export func attrValue(value as string) as string {
  * @throws {Error} kind "highlight" when the deck's value is not true or false
  */
 export func pickHighlight(deck as slides.Deck, opts as Options) as bool {
-    def wanted as bool init highlight.enabled(slides.metaOr($deck.meta, "highlight", ""));
+    def wanted as bool init slides.highlighted($deck.meta);
     return $opts.highlight and $wanted;
 }
 

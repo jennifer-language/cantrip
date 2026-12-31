@@ -22,7 +22,7 @@ jennifer = ">=0.31.1"
 # `lastmod`, a module Cantrip loads only when a deck names it.
 [decks]
 "@jennifer/plugins" = "^0.1.0"
-"@jennifer/themes" = "^0.2.0"
+"@jennifer/themes" = "^0.2.4"
 
 [sources]
 "@jennifer/plugins" = "https://git.jennifer-lang.dev/jennifer-language/shared-plugins.git"

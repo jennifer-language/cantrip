@@ -36,7 +36,7 @@ import "doctree.j" as doctree;
 import "pdf.j" as pdf;
 import "./slides.j" as slides;
 import "./theme.j" as theme;
-import "./highlight.j" as highlight;
+import "@jennifer/themes/highlight.j" as highlight;
 import "./mathml.j" as mathml;
 
 /** The application name written into the PDF's Creator field. */
@@ -940,7 +940,7 @@ export func footer(deck as slides.Deck, opts as Options) as pdf.PageLabel {
  * @throws {Error} kind "highlight" when the deck's value is not true or false
  */
 export func pickHighlight(deck as slides.Deck, opts as Options) as bool {
-    def wanted as bool init highlight.enabled(slides.metaOr($deck.meta, "highlight", ""));
+    def wanted as bool init slides.highlighted($deck.meta);
     return $opts.highlight and $wanted;
 }
 

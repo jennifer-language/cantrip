@@ -752,6 +752,31 @@ export func metaOr(meta as map of string to string, key as string, deflt as stri
 }
 
 /**
+ * Whether the front matter leaves highlighting on, which it is unless
+ * `highlight:` says `false`. The value is `true` or `false` in any case.
+ * @param meta {map of string to string} the parsed front matter
+ * @return {bool} whether code blocks are highlighted
+ * @throws {Error} kind "highlight" for any other value
+ */
+export func highlighted(meta as map of string to string) as bool {
+    def value as string init metaOr($meta, "highlight", "true");
+    def v as string init strings.lower($value);
+    if ($v == "true") {
+        return true;
+    }
+    if ($v == "false") {
+        return false;
+    }
+    throw Error{
+        kind: "highlight",
+        message: "highlight wants true or false, got \"" + $value + "\"",
+        file: "",
+        line: 0,
+        col: 0
+    };
+}
+
+/**
  * Append one deck's slides onto another, renumbering as it goes.
  *
  * This is how several input files become one deck: the first file's metadata

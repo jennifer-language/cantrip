@@ -469,6 +469,24 @@ func testMetaOr() {
     testing.assertEqual(metaOr({}, "a", ""), "");
 }
 
+/** `highlight:` is on unless it says false; anything but true or false fails. */
+func testHighlighted() {
+    testing.assertTrue(highlighted({}));
+    testing.assertTrue(highlighted({"highlight": ""}));
+    testing.assertTrue(highlighted({"highlight": " TRUE "}));
+    testing.assertFalse(highlighted({"highlight": "false"}));
+    testing.assertFalse(highlighted({"highlight": "False"}));
+    for (def bad in ["yes", "no", "0", "1", "off", "on", "maybe"]) {
+        def kind as string init "";
+        try {
+            highlighted({"highlight": $bad});
+        } catch (e) {
+            $kind = $e.kind;
+        }
+        testing.assertEqual($kind, "highlight");
+    }
+}
+
 /** Concatenation renumbers the appended slides continuously. */
 func testConcat() {
     def a as Deck init parse("# A1\n---\n# A2");

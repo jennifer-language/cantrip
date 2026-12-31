@@ -33,7 +33,7 @@ import "./slides.j" as slides;
 import "./theme.j" as theme;
 import "./htmlout.j" as htmlout;
 import "./pdfout.j" as pdfout;
-import "./highlight.j" as highlight;
+import "@jennifer/themes/highlight.j" as highlight;
 import "./plugin.j" as contract;
 import "@jennifer/themes/" as themes;
 import "@jennifer/themes/themefile.j" as themefile;

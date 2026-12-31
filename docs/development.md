@@ -8,7 +8,6 @@ cantrip/
 ├── src/                  every module, with a co-located *_test.j overlay
 │   ├── slides.j            the input format: Markdown in, a Deck out
 │   ├── theme.j             the shared themes as drawn here, stage geometry, the stylesheet
-│   ├── highlight.j         code blocks -> highlighted tokens, table-driven
 │   ├── mathml.j            MathML on a slide: the allowlist, and TeX for print
 │   ├── htmlout.j           Deck -> one self-contained HTML slideshow
 │   ├── pdfout.j            Deck -> a paginated PDF
@@ -56,11 +55,8 @@ interpreter's own `markdown` module makes.
 
 ### Highlighting
 
-`highlight.j` turns a code block into tokens with one table-driven lexer: a
-`Lang` entry per language lists its words, comment and string markers, and
-the few shapes it has (a `$variable`, a `key:`, a `[section]`, a tag). Its
-Jennifer rules are Grimoire's, which port the project's highlight.js
-definition. Both renderers use the same tokens:
+`highlight.j` of `@jennifer/themes` turns a code block into tokens. Both
+renderers use the same ones:
 
 - `htmlout` swaps each highlightable block's text for a placeholder made of
   letters and digits, renders the tree, then puts the highlighted HTML in the
