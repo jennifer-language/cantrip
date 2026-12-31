@@ -345,10 +345,10 @@ func testClockAndBlackScreen() {
     testing.assertContains($page, '<div id="cantrip-black" hidden></div>');
     testing.assertContains($js, 'else if (k === "t") { restartClock(); }');
     testing.assertContains($js, 'else if (k === "b" || k === ".") { toggleBlack(); }');
-    testing.assertContains($js, 'if (!black.hidden) { black.hidden = true; return; }');
+    testing.assertContains($js, 'if (blackOn) { toggleBlack(); return; }');
     testing.assertContains(
         $js,
-        'if (started && clockStart === null && at !== was) { restartClock(); }');
+        'if (started && clockStart === null && at !== was && !linked()) { restartClock(); }');
     testing.assertContains(helpPanel(), "<kbd>t</kbd>");
     testing.assertContains(helpPanel(), "<kbd>b</kbd> <kbd>.</kbd>");
     def opts as Options init defaults();
@@ -360,13 +360,38 @@ func testClockAndBlackScreen() {
 }
 
 /**
+ * The presenter window: w opens the same page with ?presenter=1, and the two
+ * windows listen only to each other. What it does is tested in a browser, by
+ * scripts/browser-check.sh.
+ */
+func testPresenterWindow() {
+    def page as string init render(fixture(), defaults());
+    def js as string init script();
+    testing.assertContains($page, '<div id="cantrip-presenter" hidden>');
+    testing.assertContains($page, '<div id="cantrip-next" hidden data-next="Next slide"');
+    testing.assertContains($js, 'else if (k === "w") { present(); }');
+    testing.assertContains($js, 'if (!fromPartner(e)) { return; }');
+    testing.assertContains($js, 'if (!filed && e.origin !== location.origin) { return false; }');
+    testing.assertContains(helpPanel(), "<kbd>w</kbd>");
+    testing.assertContains($page, "    body > #cantrip-presenter,");
+    def opts as Options init defaults();
+    $opts.notes = false;
+    testing.assertContains(render(fixture(), $opts), '<div id="cantrip-presenter" hidden>');
+    def french as string init presenterPanel(locale.words("fr"));
+    testing.assertContains($french, 'data-next="Diapositive suivante"');
+    testing.assertContains($french, "fenêtre de l&#39;orateur");
+}
+
+/**
  * What the viewer changes (notes, their place, the mode, the clock) is kept
  * in sessionStorage per page and read back over the built start, so a reload
  * by `cantrip serve` keeps it; storage that fails is ignored.
  */
 func testViewerStateIsKept() {
     def js as string init script();
-    testing.assertContains($js, 'var stateKey = "cantrip:" + location.pathname;');
+    testing.assertContains(
+        $js,
+        'var stateKey = "cantrip:" + location.pathname + (presenting ? ":presenter" : "");');
     testing.assertContains($js, '} catch (err) {' + "\n" + '        kept = {};');
     testing.assertContains(
         $js,

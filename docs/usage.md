@@ -232,6 +232,7 @@ Open the file. No server is needed, and nothing is fetched.
 | <kbd>o</kbd> | slide overview; click, <kbd>Enter</kbd>, or <kbd>space</kbd> to jump |
 | <kbd>s</kbd> | speaker-notes panel, shown or hidden where it last was |
 | <kbd>Shift</kbd>+<kbd>s</kbd> | move the notes panel on: below the slide, above, left, right, below again (opens it when closed) |
+| <kbd>w</kbd> | presenter window, for a second screen (see below); again: bring it to the front |
 | <kbd>t</kbd> | restart the talk clock (or click it) |
 | <kbd>b</kbd> <kbd>.</kbd> | black screen, for a question or a demo; the same key, <kbd>Esc</kbd> or a click brings the slide back. <kbd>.</kbd> is what the blank button of many presenter remotes sends |
 | <kbd>m</kbd> | light / dark mode |
@@ -271,6 +272,39 @@ looks the same on a laptop and a projector. A slide whose content is taller than
 say) is shrunk in the slideshow, just enough to fit, and never below 60%; the
 slide number and footer keep their size. The PDF lays slides out on its own
 and warns about a slide that overflows there.
+
+### With a projector: the presenter window
+
+<kbd>w</kbd> opens a second window for you: the current slide, the next one, the
+notes, the slide number, the talk clock and the time of day. The first window is
+for the audience and shows only the slide.
+
+1. Connect the projector as a second screen, extended and not mirrored.
+2. Open the slideshow and press <kbd>w</kbd>.
+3. Drag the slides to the projector and press <kbd>f</kbd> there.
+
+Chrome and Edge can do step 3 for you. They ask once whether the page may manage
+windows on all your screens; if you allow it, the slides go fullscreen on the
+other screen and the presenter window opens on the laptop's own. Otherwise, and
+in Firefox and Safari, place the windows by hand.
+
+The two windows stay in step, whichever one you use: the slide, the black screen,
+the mode and the clock. All keys work in both, apart from these:
+
+| In the presenter window | Does |
+| --- | ---- |
+| <kbd>+</kbd> <kbd>-</kbd> | larger / smaller notes |
+| click on the next slide | go on |
+| <kbd>s</kbd>, <kbd>w</kbd> | nothing: the notes are always shown |
+| <kbd>Esc</kbd> | closes an overlay, but does not end the presentation |
+
+- The black screen darkens the audience's window only; the bar in yours says so.
+- Reload either window, or let `cantrip serve` do it: they find each other again.
+  When the slides are closed, the bar says so and the window works on alone.
+- Videos and sound play in the audience's window; start them there. In the
+  presenter window they are muted, and playing is not kept in step.
+- A page built with `--no-notes` has the presenter window too, without notes.
+- If nothing opens, the browser blocks pop-ups: allow them for the page.
 
 ### Printing from the browser
 

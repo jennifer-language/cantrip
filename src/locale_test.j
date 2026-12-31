@@ -35,7 +35,14 @@ func all(w as Words) {
         $w.untitled,
         $w.notesMoveKey,
         $w.clockKey,
-        $w.blackKey
+        $w.blackKey,
+        $w.presenterKey,
+        $w.nextUp,
+        $w.lastSlide,
+        $w.unlinked,
+        $w.blocked,
+        $w.pressAgain,
+        $w.notesSizeKey
     ];
 }
 
@@ -44,7 +51,7 @@ func all(w as Words) {
 func testEveryLanguageHasEveryWord() {
     for (def lang in languages()) {
         def got as list of string init all(words($lang));
-        testing.assertEqual(len($got), 23);
+        testing.assertEqual(len($got), 30);
         for (def w in $got) {
             testing.assertTrue(strings.trim($w) != "");
             testing.assertFalse(strings.contains($w, "<") or strings.contains($w, ">") or

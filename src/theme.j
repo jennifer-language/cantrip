@@ -1057,6 +1057,85 @@ body > #cantrip-touchbar > button {
 body > #cantrip-touchbar > button:active { background: rgba(255, 255, 255, 0.16); }
 body > #cantrip-touchbar svg { display: block; width: 24px; height: 24px; }
 
+/*
+ * The presenter window (?presenter=1): a bar on top, the current slide on the
+ * left, the next one top right, the notes below that. The script sets the
+ * places that depend on the size of the window. Always dark but for the slides.
+ */
+body > #cantrip-presenter[hidden],
+body > #cantrip-next[hidden],
+body > #cantrip-hint[hidden] { display: none; }
+body > #cantrip-presenter {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    padding: 0 20px;
+    background: #14161c;
+    color: #e6e8ee;
+    border-bottom: 2px solid var(--accent);
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
+    z-index: 11;
+}
+body > #cantrip-presenter > button {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+body > #cantrip-presenter > [data-show="status"] { flex: 1; font-size: 16px; color: #ffb454; }
+body > #cantrip-presenter > [data-show="time"] { color: #9aa0ad; }
+body > #cantrip-next {
+    position: fixed;
+    color: #9aa0ad;
+    font-size: 15px;
+    line-height: 20px;
+    cursor: pointer;
+    z-index: 3;
+}
+body > #cantrip-progress.cantrip-presenting { top: 48px; }
+body > #cantrip-deck.cantrip-presenting { top: 48px; }
+body > #cantrip-deck.cantrip-presenting > .cantrip-slide {
+    transition: none !important;
+}
+body > #cantrip-deck.cantrip-presenting > .cantrip-slide.cantrip-next {
+    visibility: visible;
+    opacity: 1;
+    z-index: 2;
+}
+body > #cantrip-notes.cantrip-presenting {
+    inset: 0 0 0 auto;
+    width: auto;
+    height: auto !important;
+    max-height: none;
+    border: 0;
+    background: none;
+}
+body > #cantrip-notes.cantrip-presenting > #cantrip-clock { display: none; }
+body > #cantrip-notes.cantrip-presenting p { font-size: 1em; }
+body > #cantrip-touchbar.cantrip-presenting { display: none; }
+
+/* Why the presenter window did not open. */
+body > #cantrip-hint {
+    position: fixed;
+    left: 50%;
+    bottom: 32px;
+    transform: translateX(-50%);
+    max-width: 80vw;
+    padding: 12px 20px;
+    border-radius: 10px;
+    background: #14161c;
+    color: #e6e8ee;
+    font-size: 17px;
+    z-index: 19;
+}
+
 body > #cantrip-overview {
     position: fixed;
     inset: 0;
@@ -1107,6 +1186,9 @@ body > #cantrip-overview > .cantrip-thumb > .cantrip-thumb-t {
     body > #cantrip-help,
     body > #cantrip-black,
     body > #cantrip-touchbar,
+    body > #cantrip-presenter,
+    body > #cantrip-next,
+    body > #cantrip-hint,
     body > #cantrip-overview {
         display: none !important;
     }

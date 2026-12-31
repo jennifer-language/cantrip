@@ -865,6 +865,8 @@ export func helpPanelIn(words as locale.Words) as string {
         helpRow('<kbd>shift</kbd>+<kbd>s</kbd>', $words.notesMoveKey),
         helpRow('<kbd>t</kbd>', $words.clockKey),
         helpRow('<kbd>b</kbd> <kbd>.</kbd>', $words.blackKey),
+        helpRow('<kbd>w</kbd>', $words.presenterKey),
+        helpRow('<kbd>+</kbd> <kbd>-</kbd>', $words.notesSizeKey),
         helpRow('<kbd>m</kbd>', $words.modeKey),
         helpRow('<kbd>f</kbd>', $words.fullscreenKey),
         helpRow('<kbd>?</kbd>', $words.helpKey),
@@ -878,6 +880,27 @@ export func helpPanelIn(words as locale.Words) as string {
 # helpRow is one line of the keyboard help: the keys, and what they do.
 func helpRow(keys as string, what as string) {
     return '<tr><td>' + $keys + '</td><td>' + html.escape($what) + '</td></tr>';
+}
+
+/**
+ * What the presenter window adds to the slideshow: a bar with the slide's
+ * number, the talk clock, the time of day and what is wrong, the caption of the
+ * next slide, and the line for the last one. The script shows them only in a
+ * page opened with `?presenter=1`. The hint is the slide window's: why no
+ * presenter window opened.
+ * @param words {locale.Words} the slideshow's words
+ * @return {string} the `<div id="cantrip-presenter">` and `<div id="cantrip-hint">` elements
+ */
+export func presenterPanel(words as locale.Words) as string {
+    return '<div id="cantrip-presenter" hidden><span data-show="count"></span>' +
+        '<button type="button" data-show="clock" title="' + attrValue($words.clockKey) +
+        '">0:00</button><span data-show="status" role="status" data-unlinked="' +
+        attrValue($words.unlinked) + '" data-black="' + attrValue($words.blackKey) +
+        '"></span><span data-show="time"></span></div>' +
+        '<div id="cantrip-next" hidden data-next="' + attrValue($words.nextUp) + '" data-last="' +
+        attrValue($words.lastSlide) + '"></div>' +
+        '<div id="cantrip-hint" role="status" hidden data-blocked="' + attrValue($words.blocked) +
+        '" data-again="' + attrValue($words.pressAgain) + '"></div>';
 }
 
 /**
@@ -989,6 +1012,7 @@ export func renderWith(deck as slides.Deck, opts as Options) as Rendered {
             '">0:00</span><div id="cantrip-notes-body"></div></aside>';
     }
     $parts[] = '<div id="cantrip-black" hidden></div>';
+    $parts[] = presenterPanel($words);
     $parts[] = touchBarIn($opts.notes, $words);
     $parts[] = helpPanelIn($words);
     $parts[] = "<script>" + script() + "</script>";
@@ -1059,7 +1083,10 @@ export func script() as string {
     // they sit, the mode, the clock) survives a reload, which `cantrip serve`
     // does on every save. Kept per page in sessionStorage and written only
     // when the viewer acts; without storage the page simply starts as built.
-    var stateKey = "cantrip:" + location.pathname;
+    // The presenter window is this page opened with ?presenter=1. It gets a copy
+    // of the storage of the window that opened it, so it keeps its own state.
+    var presenting = query.get("presenter") === "1";
+    var stateKey = "cantrip:" + location.pathname + (presenting ? ":presenter" : "");
     var kept = {};
     try {
         kept = JSON.parse(window.sessionStorage.getItem(stateKey) || "{}") || {};
@@ -1081,6 +1108,7 @@ export func script() as string {
     function toggleMode() {
         root.dataset.mode = shownMode() === "dark" ? "light" : "dark";
         keep();
+        changed("mode");
     }
     if (kept.mode === "light" || kept.mode === "dark") { root.dataset.mode = kept.mode; }
     var startSlide = (parseInt(deck.dataset.slide, 10) || 1) - 1;
@@ -1104,6 +1132,7 @@ export func script() as string {
     }
 
     function sizeNotes() {
+        if (presenting) { return; }
         places.forEach(function (p) { deck.style[p] = ""; });
         if (!notes || notes.hidden) { return; }
         var place = notes.dataset.at;
@@ -1126,6 +1155,7 @@ export func script() as string {
     // While the notes are open the deck ends above them, so the slide is
     // scaled into the space that is left.
     function fit() {
+        if (presenting) { fitPresenter(); return; }
         var w = deck.clientWidth || window.innerWidth;
         var h = deck.clientHeight || window.innerHeight;
         var k = Math.min(w / stageW, h / stageH);
@@ -1141,27 +1171,40 @@ export func script() as string {
                 notes: notes ? !notes.hidden : false,
                 at: notes ? notes.dataset.at : "",
                 mode: root.dataset.mode,
-                clock: clockStart
+                clock: clockStart,
+                size: notesSize
             }));
         } catch (err) { /* no storage: nothing is kept */ }
     }
     function two(n) { return (n < 10 ? "0" : "") + n; }
     function tick() {
-        if (!clock) { return; }
         var s = clockStart === null ? 0 : Math.max(0, Math.floor((Date.now() - clockStart) / 1000));
         var h = Math.floor(s / 3600);
         var m = Math.floor(s / 60) % 60;
-        clock.textContent = (h > 0 ? h + ":" + two(m) : String(m)) + ":" + two(s % 60);
+        var text = (h > 0 ? h + ":" + two(m) : String(m)) + ":" + two(s % 60);
+        if (clock) { clock.textContent = text; }
+        if (presenting) { tickPresenter(text); }
     }
     function restartClock() {
         clockStart = Date.now();
         keep();
         tick();
+        changed("clock");
     }
 
     // b or . (the blank key of a presenter remote) blacks the screen out, for a
     // question or a demo; the same key, Esc or a click brings it back.
-    function toggleBlack() { black.hidden = !black.hidden; }
+    // The presenter window only says so, and keeps its slides.
+    var blackOn = false;
+    function setBlack(on) {
+        blackOn = on;
+        black.hidden = !on || presenting;
+        if (presenting) { tick(); }
+    }
+    function toggleBlack() {
+        setBlack(!blackOn);
+        changed("black");
+    }
 
     function setNotes(open) {
         if (!notes) { return; }
@@ -1189,11 +1232,12 @@ export func script() as string {
     function show(n, push) {
         var was = at;
         at = clamp(n);
-        if (started && clockStart === null && at !== was) { restartClock(); }
+        if (started && clockStart === null && at !== was && !linked()) { restartClock(); }
         slides.forEach(function (s, i) {
             s.classList.toggle("cantrip-past", i < at);
             s.classList.toggle("cantrip-current", i === at);
             s.classList.toggle("cantrip-future", i > at);
+            s.classList.toggle("cantrip-next", presenting && i === at + 1);
         });
         progress.style.width = ((at + 1) / slides.length * 100) + "%";
         if (notes && !notes.hidden) { showNotes(); }
@@ -1202,6 +1246,228 @@ export func script() as string {
             if (location.hash !== want) { history.replaceState(null, "", want); }
         }
         fit();
+        if (started && at !== was) { changed("go"); }
+    }
+
+    // --- the presenter window ---
+    // Two windows show the deck: the one with the slides, for the projector, and
+    // the one it opened with w, for the speaker. They talk by postMessage, the
+    // one way that also works between two pages opened from files. The slide
+    // window holds the state (slide, black screen, mode, clock). The presenter
+    // window sends it what was done there and shows what comes back. It says
+    // hello every second, so either window may be reloaded: `cantrip serve`
+    // reloads both on every save. Notes are never sent.
+    var partner = presenting ? window.opener : null;
+    var heard = 0;          // when the slide window last answered
+    var commands = 0;         // the last command sent (presenter) or done (slides)
+    var applying = false;   // what comes from the partner is not sent back
+    var filed = location.protocol === "file:";
+    function linked() { return presenting && Date.now() - heard < 3000; }
+    function send(message) {
+        if (!partner || partner.closed) { return; }
+        message.cantrip = 1;
+        partner.postMessage(message, filed ? "*" : location.origin);
+    }
+    function sendState() {
+        send({ what: "state", at: at, black: blackOn, mode: root.dataset.mode,
+            clock: clockStart, done: commands });
+    }
+    function changed(what) {
+        if (applying) { return; }
+        if (!presenting) { sendState(); return; }
+        commands = commands + 1;
+        send({ what: what, at: at, black: blackOn, mode: root.dataset.mode, n: commands });
+    }
+    function takeMode(mode) {
+        if (mode === "light" || mode === "dark" || mode === "auto") {
+            root.dataset.mode = mode;
+            keep();
+        }
+    }
+    function applyState(m) {
+        heard = Date.now();
+        // An answer to an earlier command would undo the ones after it.
+        if (typeof m.done === "number" && m.done < commands) { return; }
+        // Only when it differs: show starts the notes at the top again.
+        if (typeof m.at === "number" && m.at !== at) { show(m.at); }
+        takeMode(m.mode);
+        clockStart = typeof m.clock === "number" ? m.clock : null;
+        setBlack(m.black === true);
+        keep();
+    }
+    function applyCommand(m) {
+        if (typeof m.n === "number") { commands = m.n; }
+        if (m.what === "go" && typeof m.at === "number") { show(m.at); }
+        else if (m.what === "black") { setBlack(m.black === true); }
+        else if (m.what === "mode") { takeMode(m.mode); }
+        else if (m.what === "clock") { restartClock(); }
+    }
+    // Only the partner is listened to: for the presenter window the one that
+    // opened it, for the slides a window that they opened.
+    function fromPartner(e) {
+        if (!e.data || e.data.cantrip !== 1 || !e.source) { return false; }
+        if (!filed && e.origin !== location.origin) { return false; }
+        if (presenting) { return e.source === window.opener; }
+        try { return e.source.opener === window; } catch (err) { return false; }
+    }
+    window.addEventListener("message", function (e) {
+        if (!fromPartner(e)) { return; }
+        applying = true;
+        try {
+            if (presenting) {
+                if (e.data.what === "state") { applyState(e.data); }
+            } else {
+                partner = e.source;
+                if (e.data.what === "hello") { commands = Math.max(0, e.data.n | 0); }
+                else { applyCommand(e.data); }
+                sendState();
+            }
+        } finally { applying = false; }
+    });
+
+    var hint = part("hint");
+    var hintTimer = 0;
+    function say(what) {
+        hint.textContent = hint.dataset[what];
+        hint.hidden = false;
+        window.clearTimeout(hintTimer);
+        hintTimer = window.setTimeout(function () { hint.hidden = true; }, 6000);
+    }
+
+    // w: open the presenter window, or bring it to the front. The notes panel
+    // closes here, since this window is for the audience. `area` is where the
+    // window goes on the desktop, null to leave that to the browser.
+    function openPresenter(area) {
+        var url = location.href.split("#")[0].split("?")[0] + "?presenter=1#" + (at + 1);
+        var box = area || { width: window.screen.availWidth, height: window.screen.availHeight };
+        var how = "popup,width=" + Math.min(1280, box.width) +
+            ",height=" + Math.min(800, box.height);
+        if (area) { how = how + ",left=" + area.left + ",top=" + area.top; }
+        var opened = window.open(url, "cantrip-presenter:" + location.pathname, how);
+        if (!opened) { say("blocked"); return; }
+        partner = opened;
+        hint.hidden = true;
+        setNotes(false);
+        keep();
+    }
+
+    // With a second screen, a browser with the Window Management API (Chrome,
+    // Edge) puts the slides on it in fullscreen and the presenter window on the
+    // other one, once the viewer has allowed it. Fullscreen goes first: after it
+    // the browser still lets the page open a window for the same key press.
+    var placing = true;
+    function placeWindows(details) {
+        var mine = details.screens.filter(function (s) { return s.isInternal; })[0] ||
+            details.currentScreen;
+        var theirs = details.screens.filter(function (s) { return s !== mine; })[0];
+        if (!theirs) { openPresenter(null); return; }
+        var area = { left: mine.availLeft, top: mine.availTop,
+            width: mine.availWidth, height: mine.availHeight };
+        root.requestFullscreen({ screen: theirs }).then(function () {
+            lockEscape();
+            openPresenter(area);
+        }, function () {
+            // Refused, and the key press is used up: leave the placing to the
+            // viewer from the next press on.
+            placing = false;
+            if (pressed()) { openPresenter(area); } else { say("again"); }
+        });
+    }
+    // The question for permission can outlast the key press, and without one the
+    // browser opens no window: then the viewer presses the key again.
+    function pressed() {
+        return !navigator.userActivation || navigator.userActivation.isActive;
+    }
+    function present() {
+        if (presenting) { return; }
+        if (partner && !partner.closed) { partner.focus(); return; }
+        if (!placing || !window.getScreenDetails || !window.screen.isExtended ||
+            !root.requestFullscreen) {
+            openPresenter(null);
+            return;
+        }
+        window.getScreenDetails().then(function (details) {
+            if (pressed()) { placeWindows(details); } else { say("again"); }
+        }, function () {
+            placing = false;
+            if (pressed()) { openPresenter(null); } else { say("again"); }
+        });
+    }
+
+    // The presenter window: the current slide on the left, the next one at the
+    // top right as it will be shown, not a copy, and the notes below it. A click
+    // on the next slide goes on.
+    var panel = part("presenter");
+    var nextUp = part("next");
+    var notesSize = typeof kept.size === "number" ? kept.size : 20;
+    function showing(name) { return panel.querySelector(":scope > [data-show=" + name + "]"); }
+    function place(s, x, y, k) {
+        s.style.left = x + stageW * k / 2 + "px";
+        s.style.top = y + stageH * k / 2 + "px";
+        s.style.transform = "scale(" + k + ")";
+    }
+    function fitPresenter() {
+        var gap = 16;
+        var w = deck.clientWidth;
+        var h = deck.clientHeight;
+        var left = Math.round(w * 0.6);
+        var side = w - left - gap;
+        var k = Math.min((left - 2 * gap) / stageW, (h - 2 * gap) / stageH);
+        var small = Math.min(side / stageW, h * 0.42 / stageH);
+        var caption = 26;
+        slides.forEach(function (s, i) {
+            if (i === at + 1) { place(s, left, caption + gap, small); }
+            else { place(s, gap, gap, k); }
+        });
+        var top = deck.offsetTop + gap;
+        nextUp.style.left = left + "px";
+        nextUp.style.top = top + "px";
+        nextUp.style.width = stageW * small + "px";
+        nextUp.style.height = caption + stageH * small + "px";
+        nextUp.textContent = at + 1 < slides.length ? nextUp.dataset.next : nextUp.dataset.last;
+        if (notes) {
+            notes.style.left = left + "px";
+            notes.style.top = top + caption + stageH * small + gap + "px";
+            notesBody.style.fontSize = notesSize + "px";
+        }
+        showing("count").textContent = (at + 1) + " / " + slides.length;
+    }
+    function tickPresenter(talk) {
+        var status = showing("status");
+        showing("clock").textContent = talk;
+        showing("time").textContent = new Date().toLocaleTimeString(root.lang || undefined,
+            { hour: "2-digit", minute: "2-digit" });
+        var text = "";
+        if (!linked() && Date.now() - loaded > 2500) { text = status.dataset.unlinked; }
+        else if (blackOn) { text = status.dataset.black; }
+        if (status.textContent !== text) { status.textContent = text; }
+    }
+    function resizeNotes(by) {
+        notesSize = Math.max(12, Math.min(48, notesSize + by));
+        keep();
+        fit();
+    }
+    var loaded = Date.now();
+    function startPresenter() {
+        ["deck", "progress", "notes", "touchbar"].forEach(function (name) {
+            var el = part(name);
+            if (el) { el.classList.add("cantrip-presenting"); }
+        });
+        deck.dataset.transition = "none";
+        panel.hidden = false;
+        nextUp.hidden = false;
+        fit();
+        nextUp.addEventListener("click", function () { show(at + 1); });
+        showing("clock").addEventListener("click", restartClock);
+        // The sound is for the audience, from the slide window.
+        Array.prototype.forEach.call(deck.querySelectorAll("video, audio"), function (m) {
+            m.muted = true;
+            m.autoplay = false;
+            m.pause();
+        });
+        var hello = function () { send({ what: "hello", n: commands }); };
+        hello();
+        window.setInterval(hello, 1000);
     }
 
     function fromHash() {
@@ -1253,10 +1519,10 @@ export func script() as string {
     // Esc, in a window or in fullscreen: close an open overlay, else end the
     // presentation (leave fullscreen and go back).
     function escape() {
-        if (!black.hidden) { black.hidden = true; return; }
+        if (blackOn) { toggleBlack(); return; }
         if (!overview.hidden || !help.hidden) { close(); return; }
         if (document.fullscreenElement) { exitFullscreen(); }
-        leave();
+        if (!presenting) { leave(); }
     }
 
     // Fullscreen ended without the slideshow asking: the browser took Esc.
@@ -1290,7 +1556,10 @@ export func script() as string {
         } else if (k === "Home") { show(0); e.preventDefault(); }
         else if (k === "End") { show(slides.length - 1); e.preventDefault(); }
         else if (k === "o") { toggle(overview); }
-        else if ((k === "s" || k === "S") && notes) {
+        else if (k === "w") { present(); }
+        else if (presenting && (k === "+" || k === "=")) { resizeNotes(2); }
+        else if (presenting && k === "-") { resizeNotes(-2); }
+        else if ((k === "s" || k === "S") && notes && !presenting) {
             // By shift, not by case, so caps lock does not turn s into a move.
             if (e.shiftKey) { moveNotes(); } else { setNotes(notes.hidden); keep(); }
         }
@@ -1439,12 +1708,14 @@ export func script() as string {
     if (notes && places.indexOf(askedPlace) >= 0) { notes.dataset.at = askedPlace; }
     if (notes && places.indexOf(kept.at) >= 0) { notes.dataset.at = kept.at; }
     if (typeof kept.notes === "boolean") { startNotes = kept.notes; }
+    if (presenting) { startNotes = true; startOverview = false; }
     setNotes(startNotes && !!notes);
     show(fromHash(), false);
     started = true;
+    if (presenting) { startPresenter(); }
     black.addEventListener("click", toggleBlack);
-    if (clock) {
-        clock.addEventListener("click", restartClock);
+    if (clock) { clock.addEventListener("click", restartClock); }
+    if (clock || presenting) {
         tick();
         window.setInterval(tick, 1000);
     }

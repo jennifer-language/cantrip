@@ -200,7 +200,7 @@ light, legible handout from one source, which is usually what you want.
 | Headings | the theme's accent | black |
 | Code panels | the theme's shade | the theme's print shade |
 | Code tokens | the palette's token colours | the light palette's, legible on the print shade |
-| Speaker notes | embedded, hidden, <kbd>s</kbd> to show | omitted unless `--notes` |
+| Speaker notes | embedded, hidden, <kbd>s</kbd> or <kbd>w</kbd> to show | omitted unless `--notes` |
 | Slide numbers | bottom right | in the running footer |
 | Footer text | bottom left | footer left, else the deck's title |
 | `--credit` | first slide, bottom left on the number's line (above the footer text when there is one), muted colour | first page, bottom left above the footer text, grey |

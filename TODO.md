@@ -55,13 +55,6 @@ does not use that path.
 Option 1 is the fix, and the interpreter has what it needs: it is cantrip's
 own work now.
 
-## A presenter window for a second screen
-
-A synced window with the current slide, a preview of the next one, the notes
-and the clock, while the projector shows only the slide. This is the real
-presenter feature (reveal.js and PowerPoint have it); the notes panel beside
-the slide is the stopgap until then.
-
 ## Reveal bullets one at a time
 
 Common in other tools, but it needs a syntax decision, and it has to work in

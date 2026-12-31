@@ -17,6 +17,8 @@
 # which fades out after a few seconds and comes back with a tap in the middle;
 # the black screen (b, .) and the talk clock, and a reload keeping what the
 # viewer changed;
+# the presenter window, in step with the slides in both directions, over a
+# reload of the slides and up to the last slide, also without notes;
 # and Escape, which closes an overlay first and then goes back to the page the
 # slideshow was opened from; and MathML, which must run no script.
 #
@@ -450,6 +452,83 @@ awk -v probe="$work/esc.js" '
     { print }
 ' "$work/deck.html" > "$work/esc.html"
 
+# The presenter probe: w opens the second window, which the flags of its checks
+# let the probe look into. Each step reads "<slide>/<slide there>", then what
+# the presenter window shows. It ends on the last slide, after a reload of the
+# slide window, which the presenter window must find again.
+cat > "$work/presenter.js" <<'EOF2'
+<script>
+window.addEventListener("load", function () {
+    if (location.search.indexOf("presenter=1") >= 0) { return; }
+    var kept = window.sessionStorage;
+    var again = kept.getItem("probe") !== null;
+    function find() { return window.open("", "cantrip-presenter:" + location.pathname); }
+    var other = again ? find() : null;
+    var r = again ? kept.getItem("probe").split(" ") : [];
+    function key(w, k) {
+        w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: k }));
+    }
+    function at(w) {
+        var all = Array.prototype.slice.call(
+            w.document.querySelectorAll("body > #cantrip-deck > .cantrip-slide"));
+        return all.findIndex(function (s) { return s.classList.contains("cantrip-current"); }) + 1;
+    }
+    function both() { r.push(at(window) + "/" + at(other)); }
+    function there(name) { return other.document.querySelector("body > #cantrip-" + name); }
+    function done() {
+        var o = document.createElement("output");
+        o.id = "probe";
+        o.textContent = r.join(" ");
+        document.body.appendChild(o);
+    }
+    var steps = again ? [
+        function () { both(); key(window, "End"); },
+        function () {
+            both();
+            r.push(there("next").textContent === there("next").dataset.last ? "end" : "more");
+            done();
+        }
+    ] : [
+        function () { key(window, "Home"); key(window, "w"); },
+        function () { other = find(); },
+        function () {
+            both();
+            var mine = document.querySelector("body > #cantrip-notes");
+            r.push(!mine ? "none" : mine.hidden ? "closed" : "open");
+            r.push(!there("notes") ? "none" : there("notes").hidden ? "closed" : "open");
+            r.push(there("deck").querySelectorAll(":scope > .cantrip-next").length);
+            key(other, "n");
+        },
+        function () { both(); key(window, "p"); },
+        function () { both(); key(other, "b"); },
+        function () {
+            r.push(document.querySelector("body > #cantrip-black").hidden ? "shown" : "black");
+            r.push(there("black").hidden ? "shown" : "black");
+            key(window, "b");
+            key(other, "m");
+        },
+        function () {
+            r.push(document.documentElement.dataset.mode);
+            key(other, "n");
+            key(other, "n");
+            key(other, "p");
+        },
+        function () { kept.setItem("probe", r.join(" ")); location.reload(); }
+    ];
+    // The second window loads and answers in its own time.
+    steps.forEach(function (step, i) { window.setTimeout(step, 1500 * (i + 1)); });
+});
+</script>
+EOF2
+sed '/^notes: open$/d' "$work/deck.md" > "$work/bare.md"
+"$JENNIFER" run bin/cantrip html "$work/bare.md" --no-notes --out "$work/bare.html" >/dev/null
+for name in deck bare; do
+    awk -v probe="$work/presenter.js" '
+        /<\/body>/ { while ((getline line < probe) > 0) print line }
+        { print }
+    ' "$work/$name.html" > "$work/presenter-$name.html"
+done
+
 # MathML reaches the page without --raw-html, so nothing in it may run. Inside
 # mi, mn, mo, ms and mtext a browser parses HTML: an <img onerror> or a
 # <script> there must stay escaped, and a CDATA section, which an HTML parser
@@ -490,7 +569,7 @@ check() {
     # A fifth argument passes extra browser flags, such as a phone's pointer.
     extra="${5:-}"
     got="$("$browser" --headless=new --no-sandbox --disable-gpu --user-data-dir="$work/profile" $extra \
-        --window-size="$size" --virtual-time-budget=6000 --dump-dom "$url" 2>/dev/null |
+        --window-size="$size" --virtual-time-budget="${budget:-6000}" --dump-dom "$url" 2>/dev/null |
         sed -n 's#.*<output id="probe">\([^<]*\)</output>.*#\1#p')"
     if [ "$got" = "$want" ]; then
         echo "  ok   $label: $got"
@@ -552,6 +631,13 @@ check "Esc closes an overlay, then goes back only with a referrer" 1280,800 \
     "file://$work/esc.html?notes=0" "closed stayed stayed closed stayed back"
 check "Esc in fullscreen ends the presentation, once" 1280,800 \
     "file://$work/fs.html?notes=0" "closed stayed back 1"
+budget=30000
+two="--disable-popup-blocking --allow-file-access-from-files"
+check "w opens a presenter window that stays in step" 1280,800 \
+    "file://$work/presenter-deck.html" "1/1 closed open 1 2/2 1/1 black shown dark 2/2 3/3 end" "$two"
+check "the presenter window works without notes" 1280,800 \
+    "file://$work/presenter-bare.html" "1/1 none none 1 2/2 1/1 black shown dark 2/2 3/3 end" "$two"
+budget=6000
 check "MathML runs no script, a formula is still drawn" 1280,800 \
     "file://$work/maths.html" "safe 2"
 exit "$status"

@@ -46,6 +46,8 @@ Two artifacts out.
 
 - one file, nothing fetched at view time
 - keyboard and touch navigation, overview, presenter notes
+- a presenter window for a second screen: notes, next slide and clock, in step with
+  the slides on the projector
 - opens over `file://` as readily as from a web root
 ```
 

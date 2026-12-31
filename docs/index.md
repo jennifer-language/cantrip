@@ -21,7 +21,7 @@ control.
 and nothing is fetched at view time, so a deck opens over `file://`, from a web
 root, or from a subdirectory, and works the same on a conference laptop with no
 network. It has keyboard and touch navigation, a slide overview, a presenter-notes panel,
-a progress bar, and a print stylesheet so the browser's own print dialog
+a presenter window for a second screen, a progress bar, and a print stylesheet so the browser's own print dialog
 produces slides rather than a wall of text.
 
 **The PDF** is one page per slide at the deck's own aspect ratio, so a viewer
