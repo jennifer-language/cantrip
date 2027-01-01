@@ -23,7 +23,7 @@ env:
   # interpreter to run.
   JENNIFER_REF: "0.31.1"
   # The Grimoire release that builds the manual.
-  GRIMOIRE_REF: "0.12.1"
+  GRIMOIRE_REF: "0.13.0"
 
 jobs:
   check:
