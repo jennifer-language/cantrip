@@ -25,10 +25,20 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
 
-printf -- '---\ntitle: T\nnotes: closed\n---\n\n# First\n\nThe slide you leave\n\n---\n\n# Second\n\nThe slide that comes\n' \
+# The text runs across the whole slide: only then does a slide that moves
+# (cover) look different from one that is uncovered where it stands (wipe).
+printf -- '---\ntitle: T\nnotes: closed\n---\n\n# 1 1 1 1 1\n\nthe slide you are leaving\n\n---\n\n# 2 2 2 2 2\n\nthe slide that comes next\n' \
     > "$work/t.md"
 
 cat > "$work/freeze.js" <<'JS'
+// A distance in parts of the window: headless Chromium takes the picture in a
+// taller window than the page was measured in, which would leave a strip of the
+// slide waiting below in view.
+function inWindow(translate) {
+    if (translate === "none") { return translate; }
+    var d = translate.split(" ").map(parseFloat);
+    return 100 * d[0] / innerWidth + "vw " + 100 * (d[1] || 0) / innerHeight + "vh";
+}
 addEventListener("load", function () {
     var q = new URLSearchParams(location.search);
     var deck = document.getElementById("cantrip-deck");
@@ -42,7 +52,7 @@ addEventListener("load", function () {
         var slides = Array.from(deck.children);
         var now = slides.map(function (s) {
             var c = getComputedStyle(s);
-            return props.map(function (p) { return c[p]; });
+            return props.map(function (p) { return p === "translate" ? inWindow(c[p]) : c[p]; });
         });
         deck.classList.remove("cantrip-ready");
         slides.forEach(function (s, i) {
@@ -57,9 +67,12 @@ for name in "$@"; do
         -o "$work/t.html" > /dev/null
     sed 's#</head>#<script src="freeze.js"></script><style>\
         \#cantrip-progress { display: none; }\
-        body > \#cantrip-deck > .cantrip-slide { padding: 210px 120px; zoom: 1; }\
-        .cantrip-slide h1 { font-size: 130px !important; }\
-        .cantrip-slide p { font-size: 56px !important; }\
+        body > \#cantrip-deck > .cantrip-slide { padding: 150px 60px; zoom: 1; }\
+        .cantrip-slide h1 { font-size: 270px !important; line-height: 1 !important; \
+            white-space: nowrap; width: 100%; max-width: none; \
+            text-align: justify; text-align-last: justify; }\
+        .cantrip-slide p { font-size: 92px !important; width: 100%; max-width: none; \
+            text-align: justify; text-align-last: justify; }\
         body > \#cantrip-deck > .cantrip-slide:first-child { background: \#1f4e9c; }\
         .cantrip-slide:first-child * { color: \#fff !important; }\
         body > \#cantrip-deck > .cantrip-slide:last-child { background: \#ffd98a; }\
@@ -86,8 +99,8 @@ for name in "$@"; do
     magick "$work"/a*.png "$work"/b*.png -resize 240x135! -append +dither -colors 32 \
         "$work/palette.png"
     magick -loop 0 \
-        \( "$work/a00.png" -set delay 100 \) \( "$work"/a0[1-8].png -set delay 6 \) \
-        \( "$work/a$last.png" -set delay 100 \) \( "$work"/b0[1-8].png -set delay 6 \) \
+        \( "$work/a00.png" -set delay 100 \) \( "$work"/a0[1-8].png -set delay 9 \) \
+        \( "$work/a$last.png" -set delay 100 \) \( "$work"/b0[1-8].png -set delay 9 \) \
         -resize 240x135! +dither -remap "$work/palette.png" -layers optimize "$out/$name.gif"
     echo "$out/$name.gif  $(wc -c < "$out/$name.gif") bytes"
 done
