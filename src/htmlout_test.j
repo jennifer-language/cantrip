@@ -348,7 +348,7 @@ func testClockAndBlackScreen() {
     testing.assertContains($js, 'if (blackOn) { toggleBlack(); return; }');
     testing.assertContains(
         $js,
-        'if (started && clockStart === null && at !== was && !linked()) { restartClock(); }');
+        'if (moved && clockStart === null && !linked()) { restartClock(); }');
     testing.assertContains(helpPanel(), "<kbd>t</kbd>");
     testing.assertContains(helpPanel(), "<kbd>b</kbd> <kbd>.</kbd>");
     def opts as Options init defaults();
@@ -1090,4 +1090,17 @@ func testRenderWithHandsBackTheClasses() {
     testing.assertEqual(
         highlight.runsOf("let x;", $got.classes[$key]),
         highlight.tokens("let x;", "js"));
+}
+
+/** `reveal: true` marks the lists, a comment is not printed, and paper shows all. */
+func testRevealMarksLists() {
+    def on as string init render(
+        slides.parse("---\nreveal: true\n---\n## A\n\n- b\n\nx\n\n<!-- reveal: false -->\n\n- c\n"),
+        defaults());
+    testing.assertContains($on, '<ul class="cantrip-reveal"><li>b</li></ul>');
+    testing.assertContains($on, "<ul><li>c</li></ul>");
+    testing.assertFalse(strings.contains($on, "reveal: false"));
+    testing.assertContains($on, '.cantrip-hidden { visibility: visible !important; }');
+    def off as string init render(slides.parse("## A\n\n- b\n"), defaults());
+    testing.assertContains($off, "<ul><li>b</li></ul>");
 }

@@ -558,3 +558,22 @@ func testDescribe() {
     testing.assertEqual(describe($deck), "T: 2 slide(s), 1 with notes");
     testing.assertContains(describe(parse("")), "(untitled)");
 }
+
+/** A reveal setting nobody could act on stops every output, naming the slide. */
+func testRevealIsChecked() {
+    testing.assertFalse(revealed({}));
+    testing.assertTrue(revealed({"reveal": "true"}));
+    testing.assertEqual(len(parse("---\nreveal: true\n---\n# A\n\n- b\n").slides), 1);
+    def said as string init "";
+    try {
+        parse("# A\n\n---\n\n## B\n\n<!-- reveal -->\n\ntext\n");
+    } catch (e) {
+        $said = $e.kind + ": " + $e.message;
+    }
+    testing.assertContains($said, "slides: slide 2: a reveal comment below the top");
+    testing.assertThrows("wrongReveal", "reveal");
+}
+
+func wrongReveal() {
+    parse("---\nreveal: sometimes\n---\n# A\n");
+}

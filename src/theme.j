@@ -733,6 +733,14 @@ body > #cantrip-deck.cantrip-ready[data-transition="zoom"] > .cantrip-slide.cant
     }
 }
 
+/*
+ * A list item not shown yet keeps its place, so nothing moves when it appears.
+ * The presenter window shows it faintly: the speaker sees what comes.
+ */
+.cantrip-slide > * .cantrip-hidden,
+.cantrip-slide > .cantrip-reveal > .cantrip-hidden { visibility: hidden; }
+body > #cantrip-deck.cantrip-presenting .cantrip-hidden { visibility: inherit; opacity: 0.35; }
+
 .cantrip-slide > :first-child { margin-top: 0; }
 
 h1, h2, h3, h4, h5, h6 {
@@ -1192,6 +1200,7 @@ body > #cantrip-overview > .cantrip-thumb > .cantrip-thumb-t {
     body > #cantrip-overview {
         display: none !important;
     }
+    body > #cantrip-deck .cantrip-hidden { visibility: visible !important; }
     body > #cantrip-deck { position: static; display: block; overflow: visible; }
     body > #cantrip-deck > .cantrip-slide {
         visibility: visible !important;

@@ -26,6 +26,7 @@ import "./slides.j" as slides;
 import "./theme.j" as theme;
 import "@jennifer/themes/highlight.j" as highlight;
 import "./mathml.j" as mathml;
+import "./reveal.j" as reveal;
 import "./locale.j" as locale;
 
 /** The generator name written into the document's meta tags. */
@@ -64,6 +65,8 @@ export def const DEFAULT_TRANSITION as string init "fade";
  *     a slide's image target, as the Markdown writes it, to the `data:` URL
  *     that replaces it. The caller fills it with the files plugins generated,
  *     so the slideshow stays one file.
+ * @field reveal {bool} list items appear one at a time unless a slide or a list
+ *     says otherwise; `render` sets it from the deck's `reveal:`
  * @field house {theme.House} a house theme the caller read from a theme file,
  *     used instead of `theme` when its `file` is set (`theme.noHouse()` for none)
  */
@@ -85,6 +88,7 @@ export def struct Options {
     notesTitle as string,
     favicon as string,
     embedded as map of string to string,
+    reveal as bool,
     house as theme.House
 };
 
@@ -130,6 +134,7 @@ export func defaults() as Options {
         notesTitle: "",
         favicon: "",
         embedded: {},
+        reveal: false,
         house: theme.noHouse()
     };
 }
@@ -410,7 +415,7 @@ export def struct Rendered {
 
 # bodyPart is `body`, with the class strings of the slide's code blocks.
 func bodyPart(slide as slides.Slide, opts as Options) {
-    def tree as doctree.Node init markdown.parse($slide.body);
+    def tree as doctree.Node init reveal.marked(markdown.parse($slide.body), $opts.reveal);
     def maths as list of string init [];
     if (mathml.holds($tree)) {
         def taken as mathml.Rewritten init mathml.rewrite($tree, "mark", 0);
@@ -983,6 +988,7 @@ export func renderWith(deck as slides.Deck, opts as Options) as Rendered {
     def total as int init len($deck.slides);
     def options as Options init $opts;
     $options.highlight = pickHighlight($deck, $opts);
+    $options.reveal = slides.revealed($deck.meta);
     def words as locale.Words init locale.words(language($deck));
     $words.notes = notesTitle($deck, $opts, $words);
     def parts as list of string init [];
@@ -1165,6 +1171,21 @@ export func script() as string {
     // The talk clock in the notes panel: time since the first slide change,
     // or since t (or a click on it) restarted it.
     var clockStart = typeof kept.clock === "number" ? kept.clock : null;
+    // The items of a slide that appear one at a time, and how many of the current
+    // slide are shown. Only the current slide hides any: a slide being left
+    // keeps its look until it is gone.
+    var items = slides.map(function (s) {
+        return Array.prototype.slice.call(s.querySelectorAll(".cantrip-reveal > li"));
+    });
+    var step = 0;
+    function reveal() {
+        items.forEach(function (list, i) {
+            if (i !== at && !presenting) { return; }
+            list.forEach(function (item, n) {
+                item.classList.toggle("cantrip-hidden", i === at && n >= step);
+            });
+        });
+    }
     function keep() {
         try {
             window.sessionStorage.setItem(stateKey, JSON.stringify({
@@ -1172,6 +1193,8 @@ export func script() as string {
                 at: notes ? notes.dataset.at : "",
                 mode: root.dataset.mode,
                 clock: clockStart,
+                slide: at,
+                step: step,
                 size: notesSize
             }));
         } catch (err) { /* no storage: nothing is kept */ }
@@ -1229,10 +1252,18 @@ export func script() as string {
     }
 
     var started = false;
-    function show(n, push) {
+    // `shown` is how many of the slide items are shown; without it a slide
+    // starts with none, and the one already there stays as it is.
+    function show(n, push, shown) {
         var was = at;
+        var had = step;
         at = clamp(n);
-        if (started && clockStart === null && at !== was && !linked()) { restartClock(); }
+        if (typeof shown === "number") {
+            step = Math.max(0, Math.min(items[at].length, shown));
+        } else if (at !== was) { step = 0; }
+        reveal();
+        var moved = started && (at !== was || step !== had);
+        if (moved && clockStart === null && !linked()) { restartClock(); }
         slides.forEach(function (s, i) {
             s.classList.toggle("cantrip-past", i < at);
             s.classList.toggle("cantrip-current", i === at);
@@ -1240,13 +1271,26 @@ export func script() as string {
             s.classList.toggle("cantrip-next", presenting && i === at + 1);
         });
         progress.style.width = ((at + 1) / slides.length * 100) + "%";
-        if (notes && !notes.hidden) { showNotes(); }
+        // The notes start at the top again, so not for another item.
+        if (notes && !notes.hidden && (at !== was || !started)) { showNotes(); }
         if (push !== false) {
             var want = "#" + (at + 1);
             if (location.hash !== want) { history.replaceState(null, "", want); }
         }
         fit();
-        if (started && at !== was) { changed("go"); }
+        if (moved) {
+            keep();
+            changed("go");
+        }
+    }
+    // One key press on or back: an item when the slide has one to show or hide,
+    // else a slide. Going back to a slide finds all its items shown.
+    function forward() {
+        if (step < items[at].length) { show(at, true, step + 1); } else { show(at + 1); }
+    }
+    function back() {
+        if (step > 0) { show(at, true, step - 1); }
+        else if (at > 0) { show(at - 1, true, Infinity); }
     }
 
     // --- the presenter window ---
@@ -1269,14 +1313,15 @@ export func script() as string {
         partner.postMessage(message, filed ? "*" : location.origin);
     }
     function sendState() {
-        send({ what: "state", at: at, black: blackOn, mode: root.dataset.mode,
+        send({ what: "state", at: at, step: step, black: blackOn, mode: root.dataset.mode,
             clock: clockStart, done: commands });
     }
     function changed(what) {
         if (applying) { return; }
         if (!presenting) { sendState(); return; }
         commands = commands + 1;
-        send({ what: what, at: at, black: blackOn, mode: root.dataset.mode, n: commands });
+        send({ what: what, at: at, step: step, black: blackOn, mode: root.dataset.mode,
+            n: commands });
     }
     function takeMode(mode) {
         if (mode === "light" || mode === "dark" || mode === "auto") {
@@ -1289,7 +1334,9 @@ export func script() as string {
         // An answer to an earlier command would undo the ones after it.
         if (typeof m.done === "number" && m.done < commands) { return; }
         // Only when it differs: show starts the notes at the top again.
-        if (typeof m.at === "number" && m.at !== at) { show(m.at); }
+        if (typeof m.at === "number" && (m.at !== at || m.step !== step)) {
+            show(m.at, true, m.step);
+        }
         takeMode(m.mode);
         clockStart = typeof m.clock === "number" ? m.clock : null;
         setBlack(m.black === true);
@@ -1297,7 +1344,7 @@ export func script() as string {
     }
     function applyCommand(m) {
         if (typeof m.n === "number") { commands = m.n; }
-        if (m.what === "go" && typeof m.at === "number") { show(m.at); }
+        if (m.what === "go" && typeof m.at === "number") { show(m.at, true, m.step); }
         else if (m.what === "black") { setBlack(m.black === true); }
         else if (m.what === "mode") { takeMode(m.mode); }
         else if (m.what === "clock") { restartClock(); }
@@ -1430,7 +1477,9 @@ export func script() as string {
             notes.style.top = top + caption + stageH * small + gap + "px";
             notesBody.style.fontSize = notesSize + "px";
         }
-        showing("count").textContent = (at + 1) + " / " + slides.length;
+        var count = (at + 1) + " / " + slides.length;
+        if (items[at].length) { count = count + " (" + step + "/" + items[at].length + ")"; }
+        showing("count").textContent = count;
     }
     function tickPresenter(talk) {
         var status = showing("status");
@@ -1550,9 +1599,9 @@ export func script() as string {
         }
         pending = "";
         if (k === "ArrowRight" || k === "PageDown" || k === " " || k === "n") {
-            show(at + 1); e.preventDefault();
+            forward(); e.preventDefault();
         } else if (k === "ArrowLeft" || k === "PageUp" || k === "p") {
-            show(at - 1); e.preventDefault();
+            back(); e.preventDefault();
         } else if (k === "Home") { show(0); e.preventDefault(); }
         else if (k === "End") { show(slides.length - 1); e.preventDefault(); }
         else if (k === "o") { toggle(overview); }
@@ -1636,15 +1685,15 @@ export func script() as string {
         var scrolls = touch.scrolls;
         touch = null;
         if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
-            if (!scrolls) { show(dx < 0 ? at + 1 : at - 1); }
+            if (!scrolls) { if (dx < 0) { forward(); } else { back(); } }
             return;
         }
         if (Math.abs(dx) > 10 || Math.abs(dy) > 10) { return; }
         if (e.target.closest("a, button, summary, input, textarea, select")) { return; }
         var box = deck.getBoundingClientRect();
         var x = t.clientX - box.left;
-        if (x > box.width * 2 / 3) { show(at + 1); e.preventDefault(); }
-        else if (x < box.width / 3) { show(at - 1); e.preventDefault(); }
+        if (x > box.width * 2 / 3) { forward(); e.preventDefault(); }
+        else if (x < box.width / 3) { back(); e.preventDefault(); }
         else if (bar) { showBar(!bar.classList.contains("cantrip-shown")); e.preventDefault(); }
     });
 
@@ -1710,7 +1759,8 @@ export func script() as string {
     if (typeof kept.notes === "boolean") { startNotes = kept.notes; }
     if (presenting) { startNotes = true; startOverview = false; }
     setNotes(startNotes && !!notes);
-    show(fromHash(), false);
+    var first = clamp(fromHash());
+    show(first, false, kept.slide === first && typeof kept.step === "number" ? kept.step : 0);
     started = true;
     if (presenting) { startPresenter(); }
     black.addEventListener("click", toggleBlack);

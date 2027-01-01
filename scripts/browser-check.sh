@@ -19,6 +19,7 @@
 # viewer changed;
 # the presenter window, in step with the slides in both directions, over a
 # reload of the slides and up to the last slide, also without notes;
+# and lists whose items appear one at a time, in one window and in two;
 # and Escape, which closes an overlay first and then goes back to the page the
 # slideshow was opened from; and MathML, which must run no script.
 #
@@ -529,6 +530,135 @@ for name in deck bare; do
     ' "$work/$name.html" > "$work/presenter-$name.html"
 done
 
+# The reveal probe: three slides, the middle one with a nested list of three
+# items and a list that is not revealed. After each key it reads
+# "<slide>.<items to be seen>". A jump starts a slide with none, going back
+# finds all; the reload at the end keeps both. "place" says the slide did not
+# move when an item appeared, "print" that paper would show every item.
+cat > "$work/reveal.md" <<'EOF2'
+---
+title: Reveal
+reveal: true
+---
+
+# One
+
+---
+
+## Two
+
+- a
+  - nested
+- b
+- c
+
+text
+
+<!-- reveal: false -->
+
+- always
+
+---
+
+## Three
+
+- d
+EOF2
+"$JENNIFER" run bin/cantrip html "$work/reveal.md" --out "$work/reveal-deck.html" >/dev/null
+cat > "$work/reveal.js" <<'EOF2'
+<script>
+window.addEventListener("load", function () {
+    var all = Array.prototype.slice.call(document.querySelectorAll("body > #cantrip-deck > .cantrip-slide"));
+    var kept = window.sessionStorage;
+    function key(k) { document.dispatchEvent(new KeyboardEvent("keydown", { key: k })); }
+    function state() {
+        var at = all.findIndex(function (s) { return s.classList.contains("cantrip-current"); });
+        var seen = Array.prototype.filter.call(all[at].querySelectorAll("li"), function (li) {
+            return getComputedStyle(li).visibility === "visible";
+        });
+        return (at + 1) + "." + seen.length;
+    }
+    var r = [];
+    function press(k) { key(k); r.push(state()); }
+    function done() {
+        var o = document.createElement("output");
+        o.id = "probe";
+        o.textContent = r.join(" ");
+        document.body.appendChild(o);
+    }
+    if (kept.getItem("probe")) { r = [kept.getItem("probe"), state()]; done(); return; }
+    r.push(state());
+    press("n");
+    var last = all[1].querySelector("p").getBoundingClientRect().top;
+    ["n", "n", "n"].forEach(press);
+    r.push(all[1].querySelector("p").getBoundingClientRect().top === last ? "place" : "moved");
+    ["n", "n", "n", "p", "p", "p", "p", "p", "p", "p"].forEach(press);
+    key("3"); press("Enter");
+    press("p");
+    press("Home");
+    press("n");
+    press("n");
+    kept.setItem("probe", r.join(" "));
+    location.reload();
+});
+</script>
+EOF2
+awk -v probe="$work/reveal.js" '
+    /<\/body>/ { while ((getline line < probe) > 0) print line }
+    { print }
+' "$work/reveal-deck.html" > "$work/reveal.html"
+
+# The same deck in two windows: "<slide>.<items shown>" here and there. The
+# presenter window keeps the others readable, but faint.
+cat > "$work/reveal2.js" <<'EOF2'
+<script>
+window.addEventListener("load", function () {
+    if (location.search.indexOf("presenter=1") >= 0) { return; }
+    var other = null;
+    var r = [];
+    function key(w, k) { w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: k })); }
+    function state(w) {
+        var all = Array.prototype.slice.call(w.document.querySelectorAll("body > #cantrip-deck > .cantrip-slide"));
+        var at = all.findIndex(function (s) { return s.classList.contains("cantrip-current"); });
+        var on = all[at].querySelectorAll(".cantrip-reveal > li:not(.cantrip-hidden)");
+        return (at + 1) + "." + on.length;
+    }
+    function both() { r.push(state(window) + "/" + state(other)); }
+    var steps = [
+        function () { key(window, "w"); },
+        function () {
+            other = window.open("", "cantrip-presenter:" + location.pathname);
+            both();
+            var next = other.document.querySelector(".cantrip-next li");
+            r.push(other.getComputedStyle(next).opacity);
+            key(other, "n");
+            key(other, "n");
+        },
+        function () {
+            both();
+            var faint = other.getComputedStyle(other.document.querySelector(".cantrip-hidden"));
+            r.push(faint.visibility + faint.opacity);
+            r.push(other.document.querySelector("[data-show=count]").textContent.replace(/ /g, ""));
+            key(window, "n");
+        },
+        function () { both(); key(other, "p"); },
+        function () {
+            both();
+            var o = document.createElement("output");
+            o.id = "probe";
+            o.textContent = r.join(" ");
+            document.body.appendChild(o);
+        }
+    ];
+    steps.forEach(function (step, i) { window.setTimeout(step, 1500 * (i + 1)); });
+});
+</script>
+EOF2
+awk -v probe="$work/reveal2.js" '
+    /<\/body>/ { while ((getline line < probe) > 0) print line }
+    { print }
+' "$work/reveal-deck.html" > "$work/reveal2.html"
+
 # MathML reaches the page without --raw-html, so nothing in it may run. Inside
 # mi, mn, mo, ms and mtext a browser parses HTML: an <img onerror> or a
 # <script> there must stay escaped, and a CDATA section, which an HTML parser
@@ -637,7 +767,12 @@ check "w opens a presenter window that stays in step" 1280,800 \
     "file://$work/presenter-deck.html" "1/1 closed open 1 2/2 1/1 black shown dark 2/2 3/3 end" "$two"
 check "the presenter window works without notes" 1280,800 \
     "file://$work/presenter-bare.html" "1/1 none none 1 2/2 1/1 black shown dark 2/2 3/3 end" "$two"
+check "list items appear one at a time in both windows" 1280,800 \
+    "file://$work/reveal2.html" "1.0/1.0 1 2.1/2.1 visible0.35 2/3(1/3) 2.2/2.2 2.1/2.1" "$two"
 budget=6000
+check "list items appear one at a time, back, by jump and after a reload" 1280,800 \
+    "file://$work/reveal.html" \
+    "1.0 2.1 2.3 2.4 2.5 place 3.0 3.1 3.1 3.0 2.5 2.4 2.3 2.1 1.0 1.0 3.0 2.5 1.0 2.1 2.3 2.3"
 check "MathML runs no script, a formula is still drawn" 1280,800 \
     "file://$work/maths.html" "safe 2"
 exit "$status"

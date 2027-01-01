@@ -24,6 +24,7 @@ use convert;
 
 import "markdown.j" as markdown;
 import "doctree.j" as doctree;
+import "./reveal.j" as reveal;
 
 /**
  * The credit `--credit` puts on the first slide: what made the deck, then
@@ -74,7 +75,9 @@ export def const KEYS as list of string init [
     "slide",
     "overview",
     "favicon",
-    "highlight"
+    "highlight",
+    "pdf-font",
+    "reveal"
 ];
 
 /** The page-break comment the PDF renderer understands. */
@@ -600,7 +603,11 @@ export func tidy(source as string) as string {
  * @return {Slide} a slide carrying only `title` and `level`
  */
 export func heading(body as string) as Slide {
-    def doc as doctree.Node init markdown.parse($body);
+    return headingOf(markdown.parse($body));
+}
+
+# headingOf is `heading` of a slide already parsed.
+func headingOf(doc as doctree.Node) {
     def found as list of doctree.Node init doctree.findAll($doc, "heading");
     if (len($found) == 0) {
         return Slide{number: 0, title: "", level: 0, body: "", notes: ""};
@@ -627,6 +634,7 @@ export func heading(body as string) as Slide {
  * @return {Deck} the parsed deck, possibly with no slides
  * @throws {Error} kind "slides" for malformed front matter, an unclosed code
  *     fence (with its line), or an unclosed speaker note (naming the slide)
+ * @throws {Error} kind "reveal" for a front-matter `reveal:` that is not true or false
  */
 export func parse(source as string) as Deck {
     def split as Split init frontMatter(withoutBom($source));
@@ -643,10 +651,13 @@ export func parse(source as string) as Deck {
     # field chain, and re-assigning the field each pass would copy the list.
     def collected as list of Slide init [];
     def n as int init 0;
+    revealed($split.meta);
     for (def chunk in chunksAt($split.body, $split.line)) {
         $n = $n + 1;
         def taken as Slide init notesOf($chunk, $n);
-        def head as Slide init heading($taken.body);
+        def doc as doctree.Node init markdown.parse($taken.body);
+        def head as Slide init headingOf($doc);
+        checkReveal($doc, $n);
         $collected[] = Slide{
             number: $n,
             title: $head.title,
@@ -660,6 +671,29 @@ export func parse(source as string) as Deck {
         $deck.title = $deck.slides[0].title;
     }
     return $deck;
+}
+
+# checkReveal refuses a slide's misplaced or misspelt reveal comment here, so
+# every output does, not only the slideshow that acts on it.
+func checkReveal(doc as doctree.Node, n as int) {
+    try {
+        reveal.marked($doc, false);
+    } catch (e) {
+        if ($e.kind != "reveal") {
+            throw $e;
+        }
+        throw formatError(0, "slide " + convert.toString($n) + ": " + $e.message);
+    }
+}
+
+/**
+ * Whether the front matter says that list items appear one at a time.
+ * @param meta {map of string to string} the parsed front matter
+ * @return {bool} the `reveal:` value, false when there is none
+ * @throws {Error} kind "reveal" for a value that is not true or false
+ */
+export func revealed(meta as map of string to string) as bool {
+    return reveal.onOff(metaOr($meta, "reveal", "false"));
 }
 
 # notesOf is `takeNotes` for slide n, an unclosed note reported against it.
