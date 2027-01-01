@@ -580,7 +580,8 @@ func testScriptMarksSlidesForTransitions() {
 
 /** Every transition is known, and the default is one of them. */
 func testTransitions() {
-    testing.assertEqual(transitions(), ["none", "fade", "slide", "zoom"]);
+    testing.assertEqual(transitions()[..4], ["none", "random", "fade", "slide"]);
+    testing.assertEqual(len(transitions()), 11);
     testing.assertContains(transitions(), DEFAULT_TRANSITION);
     testing.assertEqual(defaults().transition, "");
 }
@@ -616,7 +617,13 @@ func testRenderCarriesTransition() {
     def opts as Options init defaults();
     $opts.transition = "slide";
     testing.assertContains(render(slides.parse("# A"), $opts), "data-transition=\"slide\"");
-    testing.assertContains(render(slides.parse("# A"), defaults()), "data-transition=\"fade\"");
+    def plain as string init render(slides.parse("# A"), defaults());
+    testing.assertContains($plain, "data-transition=\"fade\"");
+    testing.assertFalse(strings.contains($plain, "data-random="));
+    $opts.transition = "random";
+    testing.assertContains(
+        render(slides.parse("# A"), $opts),
+        "data-transition=\"random\" data-random=\"fade slide zoom rise cover wipe ");
 }
 
 /**

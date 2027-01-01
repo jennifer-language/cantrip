@@ -673,11 +673,12 @@ body > #cantrip-deck > .cantrip-slide.cantrip-current { visibility: visible; z-i
  * Transitions, chosen by `data-transition` on the deck. Every slide is laid
  * out and only the current one is visible; the script marks the others
  * `cantrip-past` or `cantrip-future`, and a transition animates the individual
- * opacity, translate, and scale properties, which compose with the fitting
+ * opacity, translate, scale, and rotate properties, which compose with the fitting
  * transform instead of replacing it. A slide being left stays visible for the
  * length of one transition, so it can animate out. `cantrip-ready` arrives just
  * after the first slide is shown, so a deck opens on its slide rather than
- * animating to it.
+ * animating to it. With `random` the script sets the attribute anew for every
+ * slide change.
  *
  * Every id and class the slideshow owns is prefixed `cantrip-`, and every rule
  * is anchored at a child of `body`, so an `{#id .class}` list on a heading in
@@ -725,11 +726,89 @@ body > #cantrip-deck.cantrip-ready[data-transition="zoom"] > .cantrip-slide.cant
     transition: opacity var(--speed) ease, scale var(--speed) ease, visibility 0s;
 }
 
+body > #cantrip-deck[data-transition="rise"] > .cantrip-slide.cantrip-past { translate: 0 -100vh; }
+body > #cantrip-deck[data-transition="rise"] > .cantrip-slide.cantrip-future { translate: 0 100vh; }
+body > #cantrip-deck.cantrip-ready[data-transition="rise"] > .cantrip-slide {
+    transition: translate var(--speed) ease-in-out, visibility 0s linear var(--speed);
+}
+body > #cantrip-deck.cantrip-ready[data-transition="rise"] > .cantrip-slide.cantrip-current {
+    transition: translate var(--speed) ease-in-out, visibility 0s;
+}
+
+/*
+ * In cover, wipe and iris the later slide lies above the earlier one and is the
+ * only one that moves: in on the way forward, out again on the way back.
+ */
+body > #cantrip-deck[data-transition="cover"] > .cantrip-slide.cantrip-future {
+    translate: 100vw 0;
+    z-index: 2;
+}
+body > #cantrip-deck.cantrip-ready[data-transition="cover"] > .cantrip-slide {
+    transition: translate var(--speed) ease-in-out, visibility 0s linear var(--speed);
+}
+body > #cantrip-deck.cantrip-ready[data-transition="cover"] > .cantrip-slide.cantrip-current {
+    transition: translate var(--speed) ease-in-out, visibility 0s;
+}
+
+body > #cantrip-deck[data-transition="wipe"] > .cantrip-slide { clip-path: inset(0); }
+body > #cantrip-deck[data-transition="wipe"] > .cantrip-slide.cantrip-future {
+    clip-path: inset(0 0 0 100%);
+    z-index: 2;
+}
+body > #cantrip-deck.cantrip-ready[data-transition="wipe"] > .cantrip-slide {
+    transition: clip-path var(--speed) ease-in-out, visibility 0s linear var(--speed);
+}
+body > #cantrip-deck.cantrip-ready[data-transition="wipe"] > .cantrip-slide.cantrip-current {
+    transition: clip-path var(--speed) ease-in-out, visibility 0s;
+}
+
+body > #cantrip-deck[data-transition="iris"] > .cantrip-slide { clip-path: circle(75%); }
+body > #cantrip-deck[data-transition="iris"] > .cantrip-slide.cantrip-future {
+    clip-path: circle(0%);
+    z-index: 2;
+}
+body > #cantrip-deck.cantrip-ready[data-transition="iris"] > .cantrip-slide {
+    transition: clip-path var(--speed) ease-in-out, visibility 0s linear var(--speed);
+}
+body > #cantrip-deck.cantrip-ready[data-transition="iris"] > .cantrip-slide.cantrip-current {
+    transition: clip-path var(--speed) ease-in-out, visibility 0s;
+}
+
+body > #cantrip-deck[data-transition="flip"] { perspective: 2400px; }
+body > #cantrip-deck[data-transition="flip"] > .cantrip-slide {
+    rotate: y 0deg;
+    backface-visibility: hidden;
+}
+body > #cantrip-deck[data-transition="flip"] > .cantrip-slide.cantrip-past { rotate: y -180deg; }
+body > #cantrip-deck[data-transition="flip"] > .cantrip-slide.cantrip-future { rotate: y 180deg; }
+body > #cantrip-deck.cantrip-ready[data-transition="flip"] > .cantrip-slide {
+    transition: rotate var(--speed) ease-in-out, visibility 0s linear var(--speed);
+}
+body > #cantrip-deck.cantrip-ready[data-transition="flip"] > .cantrip-slide.cantrip-current {
+    transition: rotate var(--speed) ease-in-out, visibility 0s;
+}
+
+body > #cantrip-deck[data-transition="blur"] > .cantrip-slide { opacity: 0; filter: blur(28px); }
+body > #cantrip-deck[data-transition="blur"] > .cantrip-slide.cantrip-current {
+    opacity: 1;
+    filter: blur(0);
+}
+body > #cantrip-deck.cantrip-ready[data-transition="blur"] > .cantrip-slide {
+    transition: opacity var(--speed) ease, filter var(--speed) ease,
+        visibility 0s linear var(--speed);
+}
+body > #cantrip-deck.cantrip-ready[data-transition="blur"] > .cantrip-slide.cantrip-current {
+    transition: opacity var(--speed) ease, filter var(--speed) ease, visibility 0s;
+}
+
 @media (prefers-reduced-motion: reduce) {
     body > #cantrip-deck > .cantrip-slide {
         transition: none !important;
         translate: none !important;
         scale: none !important;
+        rotate: none !important;
+        clip-path: none !important;
+        filter: none !important;
     }
 }
 
@@ -1207,6 +1286,9 @@ body > #cantrip-overview > .cantrip-thumb > .cantrip-thumb-t {
         opacity: 1 !important;
         translate: none !important;
         scale: none !important;
+        rotate: none !important;
+        clip-path: none !important;
+        filter: none !important;
         transition: none !important;
         position: relative;
         left: auto;

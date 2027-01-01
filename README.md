@@ -127,15 +127,15 @@ cantrip serve talk.md                                 # preview while you write
 ```
 
 `cantrip --help` lists every flag, and `cantrip themes` every theme. There are
-13 of them, each with a light and a dark palette: Cantrip's own `plain`,
-`solar`, and `contrast`, plus ten of the eleven
-[Grimoire](https://grimoire.jennifer-lang.dev/) themes (all but `sixtyfour`)
-under their own names, so a talk can match the manual beside it. The
+28 of them, each with a light and a dark palette, from
+[`@jennifer/themes`](https://jennifer-language.github.io/shared-themes/), which
+[Grimoire](https://grimoire.jennifer-lang.dev/) uses too: the names are the
+same, so a talk can match the manual beside it. The
 deck sets the mode it opens in (`mode: light`, `mode: dark`, or `mode: auto` to
 follow the viewer's system); whoever watches
 switches it with <kbd>m</kbd>. Three ratios
-(`16:9`, `16:10`, `4:3`), and four slide transitions (`fade`, `slide`, `zoom`,
-`none`).
+(`16:9`, `16:10`, `4:3`), and nine slide transitions, with `random` for a
+mix of them and `none` for no motion.
 
 ## Documentation
 

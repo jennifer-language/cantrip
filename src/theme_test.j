@@ -295,7 +295,7 @@ func testOverlaysSetTheirOwnTextColour() {
 /** Every transition has its rules, and reduced motion turns them all off. */
 func testCssCoversTransitions() {
     def out as string init css(theme("plain", "light"), theme("plain", "dark"), stage("16:9"));
-    for (def name in ["fade", "slide", "zoom"]) {
+    for (def name in ["fade", "slide", "zoom", "rise", "cover", "wipe", "iris", "flip", "blur"]) {
         testing.assertContains($out, "body > #cantrip-deck[data-transition=\"" + $name + "\"]");
     }
     testing.assertContains($out, "@media (prefers-reduced-motion: reduce)");

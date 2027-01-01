@@ -322,12 +322,28 @@ export func pickStage(deck as slides.Deck, opts as Options) as theme.Stage {
     return theme.stage($deck.ratio);
 }
 
+# The transition that is another one of MOVING at every slide change.
+def const RANDOM as string init "random";
+
+# The transitions that move something, each with its rules in theme.j.
+def const MOVING as list of string init [
+    "fade",
+    "slide",
+    "zoom",
+    "rise",
+    "cover",
+    "wipe",
+    "iris",
+    "flip",
+    "blur"
+];
+
 /**
  * Every slide transition the slideshow knows, in listing order.
  * @return {list of string} the names `pickTransition` accepts
  */
 export func transitions() as list of string {
-    return ["none", "fade", "slide", "zoom"];
+    return lists.concat(["none", RANDOM], MOVING);
 }
 
 /**
@@ -984,6 +1000,10 @@ export func renderWith(deck as slides.Deck, opts as Options) as Rendered {
     def mode as string init pickMode($deck, $opts);
     def s as theme.Stage init pickStage($deck, $opts);
     def motion as string init pickTransition($deck, $opts);
+    def choices as string init "";
+    if ($motion == RANDOM) {
+        $choices = "\" data-random=\"" + strings.join(MOVING, " ");
+    }
     def start as Start init pickStart($deck, $opts);
     def total as int init len($deck.slides);
     def options as Options init $opts;
@@ -997,7 +1017,7 @@ export func renderWith(deck as slides.Deck, opts as Options) as Rendered {
     $parts[] = headIn($deck, $opts, $s);
     $parts[] = "<body><div id=\"cantrip-progress\"></div>";
     $parts[] = "<main id=\"cantrip-deck\" data-w=\"" + convert.toString($s.width) + "\" data-h=\"" +
-        convert.toString($s.height) + "\" data-transition=\"" + $motion + "\"" +
+        convert.toString($s.height) + "\" data-transition=\"" + $motion + $choices + "\"" +
         startAttributes($start) + ">";
     def classes as map of string to string init {};
     for (def slide in $deck.slides) {
@@ -1252,6 +1272,18 @@ export func script() as string {
     }
 
     var started = false;
+    // `transition: random`: another transition for every slide change, never the
+    // same twice running. Each rests the hidden slides in its own place, so they
+    // are put there first, without animating, and only then does the slide change.
+    var motions = (deck.dataset.random || "").split(" ").filter(Boolean);
+    function pickMotion() {
+        if (!motions.length || presenting) { return; }
+        var others = motions.filter(function (m) { return m !== deck.dataset.transition; });
+        deck.classList.remove("cantrip-ready");
+        deck.dataset.transition = others[Math.floor(Math.random() * others.length)];
+        void deck.offsetWidth;
+        deck.classList.add("cantrip-ready");
+    }
     // `shown` is how many of the slide items are shown; without it a slide
     // starts with none, and the one already there stays as it is.
     function show(n, push, shown) {
@@ -1262,6 +1294,7 @@ export func script() as string {
             step = Math.max(0, Math.min(items[at].length, shown));
         } else if (at !== was) { step = 0; }
         reveal();
+        if (started && at !== was) { pickMotion(); }
         var moved = started && (at !== was || step !== had);
         if (moved && clockStart === null && !linked()) { restartClock(); }
         slides.forEach(function (s, i) {

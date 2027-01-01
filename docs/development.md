@@ -21,6 +21,7 @@ cantrip/
 │   ├── check.sh            the whole gate, in one command
 │   ├── docblock-check.j    doc coverage and drift
 │   ├── browser-check.sh    the slideshow's start options in headless Chromium
+│   ├── transition-gifs.sh  the animations in docs/themes.md, drawn from the CSS
 │   ├── install-jennifer.sh the interpreter CI pins: a release, or a commit
 │   └── vendor.sh           vendor @jennifer/themes (jvc install, or jvc from a clone)
 ├── docs/                 this book

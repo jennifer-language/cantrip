@@ -17,9 +17,16 @@ ratios:
   4:3              1024x768 px, 792x594 pt
 transitions:
   none
+  random
   fade (default)
   slide
   zoom
+  rise
+  cover
+  wipe
+  iris
+  flip
+  blur
 ```
 
 Pick them in the deck's front matter, or override them per run:
@@ -210,12 +217,22 @@ light, legible handout from one source, which is usually what you want.
 The HTML slideshow animates between slides. Pick a transition in the front
 matter with `transition:`, or per run with `--transition`:
 
-| Transition | Does |
-| ---------- | ---- |
-| `fade` | cross-fades the two slides. The default. |
-| `slide` | pushes the slides sideways: forward comes in from the right, back from the left |
-| `zoom` | the old slide grows and fades out while the new one settles in from slightly smaller |
-| `none` | switches at once |
+| Transition | Does | |
+| ---------- | ---- | - |
+| `fade` | cross-fades the two slides. The default. | ![fade, animated](transitions/fade.gif) |
+| `slide` | pushes the slides sideways: forward comes in from the right, back from the left | ![slide, animated](transitions/slide.gif) |
+| `zoom` | the old slide grows and fades out while the new one settles in from slightly smaller | ![zoom, animated](transitions/zoom.gif) |
+| `rise` | pushes the slides upwards: forward comes in from below, back from above | ![rise, animated](transitions/rise.gif) |
+| `cover` | the new slide comes in from the right and lies down on the old one | ![cover, animated](transitions/cover.gif) |
+| `wipe` | uncovers the new slide from right to left, both standing still | ![wipe, animated](transitions/wipe.gif) |
+| `iris` | opens the new slide as a circle from the centre | ![iris, animated](transitions/iris.gif) |
+| `flip` | turns the slide over like a card, the new one on its back | ![flip, animated](transitions/flip.gif) |
+| `blur` | the old slide blurs away while the new one comes into focus | ![blur, animated](transitions/blur.gif) |
+| `random` | another one of these at every change, never the same twice running | |
+| `none` | switches at once | |
+
+Back plays `cover`, `wipe` and `iris` in reverse: the slide you leave goes the
+way it came.
 
 A transition takes under half a second and never delays a key press: press
 again mid-transition and the deck simply heads for the next slide. Opening a
