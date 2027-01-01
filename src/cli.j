@@ -39,7 +39,7 @@ import "@jennifer/themes/" as themes;
 import "@jennifer/themes/themefile.j" as themefile;
 
 /** The application version, and the version `--version` reports. */
-export def const VERSION as string init "0.14.0";
+export def const VERSION as string init "0.15.0";
 
 /** The command name, as installed on PATH. */
 export def const PROGRAM as string init "cantrip";
@@ -174,6 +174,12 @@ export func parser() as args.Parser {
         "HTML slide transition: " + strings.join(htmlout.transitions(), ", "));
     $p = args.flag($p, "footer", "f", "", "text shown at the foot of every slide");
     $p = args.flag($p, "bookmarks", "", "2", "PDF outline depth, 0 for none");
+    $p = args.flag(
+        $p,
+        "pdf-font",
+        "",
+        "",
+        "PDF: a TrueType font (.ttf) for characters the standard fonts lack");
     $p = args.boolFlag($p, "notes", "n", "include speaker notes in the PDF");
     $p = args.boolFlag(
         $p,
@@ -1644,7 +1650,79 @@ func layPdf(
     $opts.house = houseFor($deck, $r, $baseDir);
     $opts.images = loadImagesWith($deck, $baseDir, args.asBool($r, "verbose"), $root);
     $opts.classes = $classes;
+    $opts.fonts = pdfFonts($deck, $r, $baseDir);
     return pdfout.laidOut($deck, $opts);
+}
+
+/**
+ * The font files that draw what the PDF's standard fonts lack: the deck's own,
+ * and the DejaVu fonts cantrip ships.
+ *
+ * `--pdf-font` wins over the front matter's `pdf-font:`. As for a theme file,
+ * a path on the command line is read where it leads, and one in the deck, which
+ * may be somebody else's, only inside the deck's directory (`locate`).
+ * @param deck {slides.Deck} the deck, for its `pdf-font:`
+ * @param r {args.Result} the parsed command line, for `--pdf-font`
+ * @param baseDir {string} the directory the first input file came from
+ * @return {pdfout.Fonts} the font files
+ * @throws {Error} kind "cli" for a font that is missing, outside the deck's
+ *     directory or not TrueType, kind "limit" for one over `MAX_IMAGE_BYTES`
+ */
+export func pdfFonts(deck as slides.Deck, r as args.Result, baseDir as string) as pdfout.Fonts {
+    def out as pdfout.Fonts init pdfout.noFonts();
+    def shipped as string init fontDir(os.ARGS[0]);
+    if ($shipped != "") {
+        $out.sans = fs.readBytes(path.join($shipped, "DejaVuSans.ttf"));
+        $out.bold = fs.readBytes(path.join($shipped, "DejaVuSans-Bold.ttf"));
+        $out.mono = fs.readBytes(path.join($shipped, "DejaVuSansMono.ttf"));
+    }
+    def name as string init strings.trim(args.asString($r, "pdf-font"));
+    def file as string init $name;
+    if ($name == "") {
+        $name = strings.trim(slides.metaOr($deck.meta, "pdf-font", ""));
+        if ($name == "") {
+            return $out;
+        }
+        def where as Located init locate($name, $baseDir);
+        if ($where.path == "") {
+            throw badFont($name, $where.reason);
+        }
+        $file = $where.path;
+    } elseif (not fs.isFile($file)) {
+        throw badFont($name, "not found");
+    }
+    $out.own = readImage($file, $name);
+    try {
+        pdf.loadFont("Check", $out.own);
+    } catch (e) {
+        if ($e.kind != "font" and $e.kind != "pdf") {
+            throw $e;
+        }
+        throw badFont($name, "not a TrueType font (.ttf): " + $e.message);
+    }
+    return $out;
+}
+
+func badFont(name as string, reason as string) {
+    return Error{kind: "cli", message: "pdf-font: " + $name + ": " + $reason};
+}
+
+/**
+ * The directory of the fonts cantrip ships, found from the script that runs:
+ * `src/fonts` beside `bin/`, through the link an installed command is.
+ * @param script {string} the running script, `os.ARGS[0]`
+ * @return {string} the directory, "" when it is not there
+ */
+export func fontDir(script as string) as string {
+    if (not fs.exists($script)) {
+        return "";
+    }
+    def bin as string init path.dir(fs.realpath($script));
+    def dir as string init path.join(path.dir($bin), "src", "fonts");
+    if (fs.isDir($dir)) {
+        return $dir;
+    }
+    return "";
 }
 
 /**
@@ -1689,6 +1767,7 @@ export func writeHandoutWith(
     def opts as pdfout.Options init pdfOptions($r);
     $opts.house = houseFor($deck, $r, $baseDir);
     $opts.images = loadImagesWith($deck, $baseDir, args.asBool($r, "verbose"), $root);
+    $opts.fonts = pdfFonts($deck, $r, $baseDir);
     # Notes printed beside the slides are not printed under them as well.
     def beside as list of string init [];
     if (args.asBool($r, "notes-beside")) {
@@ -1698,7 +1777,7 @@ export func writeHandoutWith(
     # The handout draws its own title, footer and notes column, not the slides' footer.
     def extra as map of string to string init {
         "the handout's title": pdfout.handoutTitle($deck),
-        "the footer": $opts.footer
+        "the footer": strings.trim($opts.footer)
     };
     for (def i in 0..len($beside)) {
         $extra["the notes beside slide " + convert.toString($i + 1)] = $beside[$i];
@@ -1709,8 +1788,9 @@ export func writeHandoutWith(
         $slidesDoc,
         pdfout.pickStage($deck, $opts),
         pdfout.handoutTitle($deck),
-        pdfout.handoutFooter($deck, $opts),
-        $beside);
+        pdfout.labelled(pdfout.handoutFooter($deck, $opts), strings.trim($opts.footer), $laid.face),
+        $beside,
+        $laid.face);
     def out as bytes init pdf.render($doc);
     fs.writeBytes($target, $out);
     return Written{bytes: len($out), pages: pdf.getTotalPages($slidesDoc), lost: $laid.lost};

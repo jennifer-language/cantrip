@@ -6,8 +6,11 @@
 cantrip/
 ├── bin/cantrip           the launcher (shebang; `bin` in deck.toml)
 ├── src/                  every module, with a co-located *_test.j overlay
+│   ├── fonts/            DejaVu, for the PDF's characters outside Western European
 │   ├── slides.j            the input format: Markdown in, a Deck out
 │   ├── theme.j             the shared themes as drawn here, stage geometry, the stylesheet
+│   ├── reveal.j            list items one at a time: which lists, from the comments
+│   ├── fontcut.j           a font cut down to the characters a PDF uses
 │   ├── mathml.j            MathML on a slide: the allowlist, and TeX for print
 │   ├── htmlout.j           Deck -> one self-contained HTML slideshow
 │   ├── pdfout.j            Deck -> a paginated PDF

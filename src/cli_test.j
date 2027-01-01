@@ -568,6 +568,8 @@ func testWriteReportsLostCharacters() {
     def deck as slides.Deck init readDeck([writeDeck($tmp, "# A \u2192 B\n", "arrow.md")]);
     def r as args.Result init parsed(["pdf", "arrow.md"]);
     def w as Written init writePdf($deck, $r, path.join($tmp, "arrow.pdf"), $tmp);
+    # A test does not run from bin/cantrip, so the shipped fonts are not found.
+    testing.assertEqual(fontDir(os.ARGS[0]), "");
     testing.assertEqual(len($w.lost), 1);
     testing.assertContains($w.lost[0], "U+2192");
     def h as Written init writeHandout($deck, $r, path.join($tmp, "arrow-handout.pdf"), $tmp);
@@ -575,6 +577,36 @@ func testWriteReportsLostCharacters() {
     warnLost($w.lost);
     def clean as slides.Deck init readDeck([writeDeck($tmp, sample(), "deck.md")]);
     testing.assertEqual(len(writePdf($clean, $r, path.join($tmp, "deck.pdf"), $tmp).lost), 0);
+}
+
+/**
+ * The deck's own font: `--pdf-font` read where it leads, `pdf-font:` only
+ * beside the deck; a file that is no TrueType font stops the build.
+ */
+func testPdfFont() {
+    def tmp as string init fs.makeTempDir();
+    defer fs.removeAll($tmp);
+    testing.assertTrue(strings.endsWith(fontDir("bin/cantrip"), "/src/fonts"));
+    def font as string init "src/fonts/DejaVuSans.ttf";
+    def deck as slides.Deck init readDeck([writeDeck($tmp, "# A \u2192 B\n", "arrow.md")]);
+    def r as args.Result init parsed(["pdf", "arrow.md", "--pdf-font", $font]);
+    testing.assertEqual(len(writePdf($deck, $r, path.join($tmp, "a.pdf"), $tmp).lost), 0);
+    testing.assertEqual(len(writeHandout($deck, $r, path.join($tmp, "h.pdf"), $tmp).lost), 0);
+    fs.writeBytes(path.join($tmp, "own.ttf"), fs.readBytes($font));
+    fs.writeString(path.join($tmp, "bad.ttf"), "no font");
+    def none as args.Result init parsed(["pdf", "arrow.md"]);
+    $deck.meta["pdf-font"] = "own.ttf";
+    testing.assertEqual(len(pdfFonts($deck, $none, $tmp).own), fs.stat($font).size);
+    for (def name in ["bad.ttf", "missing.ttf", "../own.ttf"]) {
+        $deck.meta["pdf-font"] = $name;
+        def said as string init "";
+        try {
+            pdfFonts($deck, $none, $tmp);
+        } catch (e) {
+            $said = $e.kind + " " + $e.message;
+        }
+        testing.assertContains($said, "cli pdf-font: " + $name + ": ");
+    }
 }
 
 /** Announcing a write never fails, quiet or verbose. */

@@ -34,10 +34,12 @@ use math;
 import "markdown.j" as markdown;
 import "doctree.j" as doctree;
 import "pdf.j" as pdf;
+import "font.j" as font;
 import "./slides.j" as slides;
 import "./theme.j" as theme;
 import "@jennifer/themes/highlight.j" as highlight;
 import "./mathml.j" as mathml;
+import "./fontcut.j" as fontcut;
 
 /** The application name written into the PDF's Creator field. */
 export def const CREATOR as string init "cantrip";
@@ -84,6 +86,7 @@ export def const CODE_MARK as string init "#010203";
  *     build split its code blocks into runs: class strings by
  *     `highlight.runsKey` (`htmlout.Rendered.classes`), so each block is
  *     tokenised once; a block not in it is tokenised here
+ * @field fonts {Fonts} the font files that draw what the standard fonts lack
  * @field house {theme.House} a house theme the caller read from a theme file,
  *     used instead of `theme` when its `file` is set (`theme.noHouse()` for none)
  */
@@ -98,8 +101,34 @@ export def struct Options {
     highlight as bool,
     images as map of string to pdf.Image,
     classes as map of string to string,
+    fonts as Fonts,
     house as theme.House
 };
+
+/**
+ * TrueType (`.ttf`) files, read by the caller, for the characters outside
+ * Western European that the PDF's standard fonts cannot draw. An empty one is
+ * not used; with all of them empty such a character prints as `?`.
+ * @field own {bytes} the deck's own font, tried first for every kind of text
+ * @field sans {bytes} for running text
+ * @field bold {bytes} for headings and bold text
+ * @field mono {bytes} for code
+ */
+export def struct Fonts {
+    own as bytes,
+    sans as bytes,
+    bold as bytes,
+    mono as bytes
+};
+
+/**
+ * No fonts: what the standard ones cannot draw prints as `?`.
+ * @return {Fonts} four empty files
+ */
+export func noFonts() as Fonts {
+    def out as Fonts;
+    return $out;
+}
 
 /**
  * The default options: numbered, highlighted, bookmarked two levels deep,
@@ -121,6 +150,7 @@ export func defaults() as Options {
         highlight: true,
         images: {},
         classes: {},
+        fonts: noFonts(),
         house: theme.noHouse()
     };
 }
@@ -376,7 +406,7 @@ export func handout(
     s as theme.Stage,
     title as string,
     label as pdf.PageLabel) as pdf.Document {
-    return handoutWith($doc, $s, $title, $label, []);
+    return handoutWith($doc, $s, $title, $label, [], pdf.LoadedFont{});
 }
 
 /**
@@ -394,6 +424,8 @@ export func handout(
  * @param label {pdf.PageLabel} the handout's running footer
  * @param notes {list of string} each slide's notes, by slide; "" or a missing
  *     entry leaves that slide's column ruled only
+ * @param face {pdf.LoadedFont} the font for a title or notes the standard
+ *     fonts cannot draw (`Laid.face`), no name for none
  * @return {pdf.Document} the handout document
  */
 export func handoutWith(
@@ -401,10 +433,11 @@ export func handoutWith(
     s as theme.Stage,
     title as string,
     label as pdf.PageLabel,
-    notes as list of string) as pdf.Document {
+    notes as list of string,
+    face as pdf.LoadedFont) as pdf.Document {
     def top as int init HANDOUT_HEIGHT - HANDOUT_MARGIN;
-    def heading as string init fitTitle(pdf.toWinAnsi(strings.trim($title), "?"));
-    if ($heading != "") {
+    def heading as Drawn init fitTitle(drawn(strings.trim($title), $face));
+    if ($heading.text != "") {
         $top = $top - HANDOUT_TITLE_SPACE;
     }
     def usableW as int init HANDOUT_WIDTH - 2 * HANDOUT_MARGIN;
@@ -432,7 +465,7 @@ export func handoutWith(
     def pages as list of pdf.Page init [];
     def sheets as int init (len($doc.pages) + HANDOUT_PER_PAGE - 1) // HANDOUT_PER_PAGE;
     for (def n in 0..$sheets) {
-        $pages[] = sheetOf($doc, $n, $g, $s, $notes);
+        $pages[] = sheetOf($doc, $n, $g, $s, $notes, $face);
     }
     def marks as list of pdf.OutlineEntry init [];
     for (def m in $doc.outline) {
@@ -463,12 +496,18 @@ def struct Slots {
     top as int,
     notesX as float,
     withNotes as bool,
-    heading as string
+    heading as Drawn
 };
 
 # sheetOf is handout page n: its slides, each with its frame and its notes
 # column, the title over them, and each slide's number under it.
-func sheetOf(doc as pdf.Document, n as int, g as Slots, s as theme.Stage, notes as list of string) {
+func sheetOf(
+    doc as pdf.Document,
+    n as int,
+    g as Slots,
+    s as theme.Stage,
+    notes as list of string,
+    face as pdf.LoadedFont) {
     def sheet as pdf.Page init pdf.page(HANDOUT_WIDTH, HANDOUT_HEIGHT);
     def body as string init "";
     def fonts as list of string init [];
@@ -490,7 +529,11 @@ func sheetOf(doc as pdf.Document, n as int, g as Slots, s as theme.Stage, notes 
         $body = $body + "q 0.5 w 0.6 0.6 0.6 RG " + num($g.x) + " " + num($y) + " " + num($g.w) +
             " " + num($g.h) + " re S Q\n";
         if ($g.withNotes) {
-            def col as Column init noteColumn(noteAt($notes, $i), $g.notesX, $y, $g.h);
+            def col as Column init noteColumn(
+                drawn(noteAt($notes, $i), $face),
+                $g.notesX,
+                $y,
+                $g.h);
             $body = $body + $col.ops;
             $written = lists.concat($written, $col.lines);
         }
@@ -528,9 +571,9 @@ func withFonts(fonts as list of string, more as list of string) {
 # lines of notes, and each of its `count` slides' numbers.
 func sheetText(sheet as pdf.Page, n as int, count as int, g as Slots, written as list of NoteLine) {
     def out as pdf.Page init $sheet;
-    if ($g.heading != "") {
+    if ($g.heading.text != "") {
         $out = pdf.color($out, 40, 40, 40);
-        $out = pdf.text(
+        $out = put(
             $out,
             HANDOUT_MARGIN,
             HANDOUT_HEIGHT - HANDOUT_MARGIN - HANDOUT_TITLE_SIZE,
@@ -541,7 +584,7 @@ func sheetText(sheet as pdf.Page, n as int, count as int, g as Slots, written as
     if (len($written) > 0) {
         $out = pdf.color($out, 50, 50, 50);
         for (def line in $written) {
-            $out = pdf.text($out, $line.x, $line.y, "Helvetica", HANDOUT_NOTE_SIZE, $line.text);
+            $out = put($out, $line.x, $line.y, "Helvetica", HANDOUT_NOTE_SIZE, $line.text);
         }
     }
     $out = pdf.color($out, 110, 110, 110);
@@ -561,11 +604,27 @@ func sheetText(sheet as pdf.Page, n as int, count as int, g as Slots, written as
     return $out;
 }
 
+# put draws a text in its embedded font, or in `std` when it has none.
+func put(pg as pdf.Page, x as int, y as int, std as string, size as int, what as Drawn) {
+    if ($what.face.name == "") {
+        return pdf.text($pg, $x, $y, $std, $size, $what.text);
+    }
+    return pdf.textUnicode($pg, $x, $y, $what.face, $size, $what.text);
+}
+
+# widthOf is a text's width in the font `put` draws it in.
+func widthOf(std as string, size as int, what as Drawn) {
+    if ($what.face.name == "") {
+        return pdf.measureText($std, $size, $what.text);
+    }
+    return pdf.measureTextUnicode($what.face, $size, $what.text);
+}
+
 # One line of notes on a handout sheet, placed in points.
 def struct NoteLine {
     x as int,
     y as int,
-    text as string
+    text as Drawn
 };
 
 # What one slide's column holds: the ruled-line drawing operators, and the
@@ -586,7 +645,7 @@ func noteAt(notes as list of string, i as int) {
 # noteColumn lays one slide's notes out at the top of its column, from notesX
 # to the right margin beside a slide whose bottom edge is at y and which is h
 # points high, and rules the room left below them.
-func noteColumn(note as string, notesX as float, y as float, h as float) {
+func noteColumn(note as Drawn, notesX as float, y as float, h as float) {
     def text as list of string init noteLayout(
         $note,
         convert.toFloat(HANDOUT_WIDTH - HANDOUT_MARGIN) - $notesX,
@@ -596,7 +655,7 @@ func noteColumn(note as string, notesX as float, y as float, h as float) {
         $lines[] = NoteLine{
             x: convert.toInt(math.round($notesX)),
             y: convert.toInt(math.round($y + $h)) - HANDOUT_NOTE_SIZE - $j * HANDOUT_NOTE_LEADING,
-            text: $text[$j]
+            text: Drawn{text: $text[$j], face: $note.face}
         };
     }
     def used as float init 0.0;
@@ -614,20 +673,20 @@ func noteColumn(note as string, notesX as float, y as float, h as float) {
  * breaks are spaces, and a paragraph is wrapped to `width` at
  * `HANDOUT_NOTE_SIZE`. A word wider than the column is broken where it has to
  * be. Lines that do not fit `height` are dropped, the last one kept ending in
- * "...". Text outside WinAnsi prints as "?", as everywhere in the PDF.
- * @param notes {string} the slide's notes
+ * "...".
+ * @param notes {Drawn} the slide's notes and their font
  * @param width {float} the column width, in points
  * @param height {float} the room down the column, in points
  * @return {list of string} the lines, top to bottom
  */
-export func noteLayout(notes as string, width as float, height as float) as list of string {
+export func noteLayout(notes as Drawn, width as float, height as float) as list of string {
     def out as list of string init [];
     def room as int init convert.toInt(math.floor($height / convert.toFloat(HANDOUT_NOTE_LEADING)));
-    if ($room <= 0 or strings.trim($notes) == "") {
+    if ($room <= 0 or strings.trim($notes.text) == "") {
         return $out;
     }
     def all as list of string init [];
-    for (def para in paragraphs(pdf.toWinAnsi($notes, "?"))) {
+    for (def para in paragraphs($notes.text)) {
         if (len($all) > $room) {
             break;
         }
@@ -635,7 +694,7 @@ export func noteLayout(notes as string, width as float, height as float) as list
             $all[] = "";
         }
         # One line past the room is enough to know the notes are cut.
-        for (def line in wrapped($para, $width, $room)) {
+        for (def line in wrapped($para, $width, $room, $notes.face)) {
             $all[] = $line;
         }
     }
@@ -648,7 +707,8 @@ export func noteLayout(notes as string, width as float, height as float) as list
         font: "Helvetica",
         size: HANDOUT_NOTE_SIZE,
         room: $width,
-        trim: false
+        trim: false,
+        face: $notes.face
     };
     $out[$room - 1] = strings.trim(strings.join($cs[..fitCount($cs, 0, "...", $m)], "")) + "...";
     return $out;
@@ -676,8 +736,8 @@ func paragraphs(text as string) {
 }
 
 # fits says whether text is no wider than width at the notes' size.
-func fits(text as string, width as float) {
-    return convert.toFloat(pdf.measureText("Helvetica", HANDOUT_NOTE_SIZE, $text)) <= $width;
+func fits(text as Drawn, width as float) {
+    return widthOf("Helvetica", HANDOUT_NOTE_SIZE, $text) <= $width;
 }
 
 /**
@@ -688,16 +748,22 @@ func fits(text as string, width as float) {
  * @param para {string} the paragraph, one line of text
  * @param width {float} the column width, in points
  * @param most {int} stop once more than this many lines are made
+ * @param face {pdf.LoadedFont} the embedded font, no name for Helvetica
  * @return {list of string} the lines, at most `most + 1` of them
  */
-export func wrapped(para as string, width as float, most as int) as list of string {
+export func wrapped(
+    para as string,
+    width as float,
+    most as int,
+    face as pdf.LoadedFont) as list of string {
     def out as list of string init [];
     def line as string init "";
     def m as Measure init Measure{
         font: "Helvetica",
         size: HANDOUT_NOTE_SIZE,
         room: $width,
-        trim: false
+        trim: false,
+        face: $face
     };
     for (def word in strings.split($para, " ")) {
         if (len($out) > $most) {
@@ -710,7 +776,7 @@ export func wrapped(para as string, width as float, most as int) as list of stri
         if ($line != "") {
             $tried = $line + " " + $word;
         }
-        if (fits($tried, $width)) {
+        if (fits(Drawn{text: $tried, face: $face}, $width)) {
             $line = $tried;
             continue;
         }
@@ -754,12 +820,14 @@ func brokenWord(word as string, m as Measure, most as int) {
  * @field size {int} the size in points
  * @field room {float} the width available, in points
  * @field trim {bool} measure each prefix with its surrounding blanks trimmed
+ * @field face {pdf.LoadedFont} an embedded font used instead, no name for none
  */
 export def struct Measure {
     font as string,
     size as int,
     room as float,
-    trim as bool
+    trim as bool,
+    face as pdf.LoadedFont
 };
 
 /**
@@ -804,7 +872,7 @@ func fitsPrefix(chars as list of string, from as int, k as int, suffix as string
     if ($m.trim) {
         $text = strings.trim($text);
     }
-    return pdf.measureText($m.font, $m.size, $text + $suffix) <= $m.room;
+    return widthOf($m.font, $m.size, Drawn{text: $text + $suffix, face: $m.face}) <= $m.room;
 }
 
 # slotHeight is the height one slide may take on a handout page whose slides
@@ -843,10 +911,11 @@ func noteLines(notesX as float, y as float, h as float) {
 
 # fitTitle shortens a title that would not fit the page width, ending it in
 # "...".
-func fitTitle(title as string) {
+func fitTitle(heading as Drawn) {
+    def title as string init $heading.text;
     def room as int init HANDOUT_WIDTH - 2 * HANDOUT_MARGIN;
-    if ($title == "" or pdf.measureText("Helvetica-Bold", HANDOUT_TITLE_SIZE, $title) <= $room) {
-        return $title;
+    if ($title == "" or widthOf("Helvetica-Bold", HANDOUT_TITLE_SIZE, $heading) <= $room) {
+        return $heading;
     }
     def cs as list of string init strings.chars($title);
     def keep as int init fitCount(
@@ -857,12 +926,13 @@ func fitTitle(title as string) {
             font: "Helvetica-Bold",
             size: HANDOUT_TITLE_SIZE,
             room: convert.toFloat($room),
-            trim: true
+            trim: true,
+            face: $heading.face
         });
     if ($keep < 1) {
         $keep = 1;
     }
-    return strings.trim(strings.join($cs[..$keep], "")) + "...";
+    return Drawn{text: strings.trim(strings.join($cs[..$keep], "")) + "...", face: $heading.face};
 }
 
 # num writes a non-negative coordinate with at most three decimals, the way a
@@ -1087,7 +1157,8 @@ func paintRuns(runs as list of highlight.Token, colours as theme.Syntax, unencod
             }
             def last as int init len($lines) - 1;
             # The layout replaces what the fonts cannot draw, so the colours
-            # follow the characters it really draws.
+            # follow the characters it really draws. One an embedded font draws
+            # is counted by `faceRun`, so what stands for it here is not read.
             for (def drawn in strings.chars(pdf.toWinAnsi($ch, $unencodable))) {
                 $lines[$last].chars[] = $drawn;
                 $lines[$last].colours[] = $op;
@@ -1306,6 +1377,28 @@ func isMonoRun(src as list of string, i as int, pen as Ink) {
         strings.endsWith($src[$i + 3], ") Tj");
 }
 
+/** What the resource names of the embedded fonts start with. */
+export def const FACE as string init "Cantrip";
+
+/**
+ * How many characters an embedded font draws in the content lines from `i`:
+ * `BT`, the font, the position, one `<...> Tj` of four digits a glyph, `ET`.
+ * @param src {list of string} a page's content lines
+ * @param i {int} where the run would start
+ * @return {int} the number of characters, 0 when this is no such run
+ */
+export func faceRun(src as list of string, i as int) as int {
+    if ($i + 4 >= len($src) or $src[$i] != "BT" or $src[$i + 4] != "ET") {
+        return 0;
+    }
+    def tj as string init $src[$i + 3];
+    if (not strings.startsWith($src[$i + 1], "/" + FACE) or not strings.startsWith($tj, "<") or
+        not strings.endsWith($tj, "> Tj")) {
+        return 0;
+    }
+    return (len($tj) - 5) // 4;
+}
+
 # linesOf is a block's lines: as the plan holds them, or coloured now from its
 # source, with the class string the slideshow made when there is one.
 func linesOf(p as Painted, plan as Plan) {
@@ -1372,6 +1465,25 @@ export func paintPage(
             $i = $i + 2;
             continue;
         }
+        def glyphs as int init 0;
+        if ($c.active) {
+            $glyphs = faceRun($src, $i);
+        }
+        if ($glyphs > 0 and $c.at + $glyphs <= len($c.lines[$c.line].chars)) {
+            # One font line and one position: the colour goes in per character
+            # run, as for the mono font, but upright, the face has no oblique.
+            $out[] = "BT";
+            $out[] = $src[$i + 1];
+            $out[] = $src[$i + 2];
+            for (def op in faceOps($c.lines[$c.line], $c.at, $src[$i + 3], $glyphs)) {
+                $out[] = $op;
+            }
+            $out[] = $pen.black;
+            $out[] = "ET";
+            $c = moved($c, $c.at + $glyphs);
+            $i = $i + 5;
+            continue;
+        }
         if (not $c.active or not isMonoRun($src, $i, $pen)) {
             $out[] = $src[$i];
             $i = $i + 1;
@@ -1393,15 +1505,41 @@ export func paintPage(
             $c.slanted = $c.slanted or $op == $pen.slantLine;
         }
         $out[] = "ET";
-        $c.at = $k;
-        if ($k >= len($pl.chars)) {
-            $c.line = $c.line + 1;
-            $c.at = 0;
-            $c.active = $c.line < len($c.lines);
-        }
+        $c = moved($c, $k);
         $i = $i + 5;
     }
     return PagePaint{lines: $out, cursor: $c};
+}
+
+# moved is the cursor at character `k` of its line, or at the start of the
+# next line when the line ends there.
+func moved(c as Cursor, k as int) {
+    def out as Cursor init $c;
+    $out.at = $k;
+    if ($k >= len($c.lines[$c.line].chars)) {
+        $out.line = $c.line + 1;
+        $out.at = 0;
+        $out.active = $out.line < len($c.lines);
+    }
+    return $out;
+}
+
+# faceOps draws `count` glyphs of an embedded font, from character `first` of a
+# line on, one `Tj` per colour.
+func faceOps(pl as PaintLine, first as int, tj as string, count as int) {
+    def out as list of string init [];
+    def r as int init 0;
+    while ($r < $count) {
+        def op as string init $pl.colours[$first + $r];
+        def e as int init $r + 1;
+        while ($e < $count and $pl.colours[$first + $e] == $op) {
+            $e = $e + 1;
+        }
+        $out[] = $op;
+        $out[] = "<" + $tj[1 + $r * 4..1 + $e * 4] + "> Tj";
+        $r = $e;
+    }
+    return $out;
 }
 
 /**
@@ -1505,17 +1643,21 @@ export func document(deck as slides.Deck, opts as Options) as pdf.Document {
  * @field doc {pdf.Document} the laid-out, scaled, footed document
  * @field lost {list of string} one warning per character the PDF could not
  *     show, empty when nothing was lost
+ * @field face {pdf.LoadedFont} the font, registered in `doc`, for text outside
+ *     the layout that the standard fonts cannot draw; no name when there is none
  */
 export def struct Laid {
     doc as pdf.Document,
-    lost as list of string
+    lost as list of string,
+    face as pdf.LoadedFont
 };
 
 /**
  * `document`, also reporting what the PDF could not show. The PDF's fonts are
- * the standard ones, which encode only Western European text (WinAnsi), so an
- * arrow, an emoji or Greek prints as `?`; that is a warning, naming the
- * character and its pages, rather than a silent `?`. The footer text counts too.
+ * the standard ones, which encode only Western European text (WinAnsi); what
+ * they lack is drawn in `Options.fonts`. A character none of those has, such as
+ * most emoji, prints as `?`; that is a warning, naming the character and its
+ * pages, rather than a silent `?`. The footer text counts too.
  * @param deck {slides.Deck} the deck to render
  * @param opts {Options} how to render it
  * @return {Laid} the document and its warnings
@@ -1544,15 +1686,22 @@ export func laidOutWith(
     extra as map of string to string) as Laid {
     def source as string init slides.kbdToCode(slides.toMarkdown($deck, $opts.notes));
     def lay as doctree.PdfOptions init layout($deck, $opts);
-    def tree as doctree.Node init printableMaths(markdown.parse($source), $lay);
-    def laid as pdf.Document;
-    def missing as list of doctree.MissingGlyph;
-    if (pickHighlight($deck, $opts)) {
-        def real as doctree.Fill init $lay.codeFill;
+    def tree as doctree.Node init oneTitle(printableMaths(markdown.parse($source), $lay));
+    def real as doctree.Fill init $lay.codeFill;
+    def coloured as bool init pickHighlight($deck, $opts);
+    if ($coloured) {
         $lay.codeFill = fill(CODE_MARK);
-        def res as doctree.PdfResult init doctree.layoutPdf($tree, $lay);
-        $laid = $res.doc;
-        $missing = $res.missing;
+    }
+    def res as doctree.PdfResult init doctree.layoutPdf($tree, $lay);
+    def wanted as list of doctree.MissingGlyph init $res.missing;
+    if (len($wanted) > 0 and hasFonts($opts.fonts)) {
+        # The first layout said what the standard fonts lack: load that, and
+        # lay out again. Most decks need neither.
+        $lay = withFallbacks($lay, $opts.fonts, $wanted);
+        $res = doctree.layoutPdf($tree, $lay);
+    }
+    def laid as pdf.Document init $res.doc;
+    if ($coloured) {
         def plan as Plan init Plan{
             blocks: blocksOf($tree),
             colours: theme.printSyntax(pickTheme($deck, $opts)),
@@ -1560,16 +1709,240 @@ export func laidOutWith(
             classes: $opts.classes
         };
         $laid = paintCode($laid, $plan, $lay, $real);
-    } else {
-        def res as doctree.PdfResult init doctree.layoutPdf($tree, $lay);
-        $laid = $res.doc;
-        $missing = $res.missing;
     }
-    def label as pdf.PageLabel init footer($deck, $opts);
+    def face as pdf.LoadedFont init faceFor($extra, $opts.fonts);
+    if ($face.name != "") {
+        $laid = pdf.addFont($laid, $face);
+    }
+    def label as pdf.PageLabel init labelled(footer($deck, $opts), footerText($deck, $opts), $face);
+    def left as map of string to string init {};
+    for (def place in $extra) {
+        $left[$place] = undrawn($extra[$place], $face);
+    }
     return Laid{
         doc: footed(magnify($laid, pickStage($deck, $opts)), $label, $opts),
-        lost: lostWarnings($missing, $extra, $lay.unencodable)
+        lost: lostWarnings($res.missing, $left, $lay.unencodable),
+        face: $face
     };
+}
+
+/**
+ * A deck's tree with every level-1 heading below the top of its slide made a
+ * level-2 heading.
+ *
+ * The layout opens a page for each level-1 heading that is not at the top of
+ * one, which would split the slide over two pages.
+ * @param tree {doctree.Node} the parsed deck, its slides split by page breaks
+ * @return {doctree.Node} the tree to lay out
+ */
+export func oneTitle(tree as doctree.Node) as doctree.Node {
+    def out as doctree.Node init $tree;
+    def drawn as bool init false;
+    for (def i in 0..len($tree.children)) {
+        def node as doctree.Node init $tree.children[$i];
+        if ($node.kind == "page_break") {
+            $drawn = false;
+            continue;
+        }
+        if ($node.kind == "html_block") {
+            # Not drawn, so what follows is still the top.
+            continue;
+        }
+        if ($node.kind == "heading") {
+            if ($drawn and $node.level == 1) {
+                $out.children[$i].level = 2;
+            }
+        } elseif (len($node.children) > 0) {
+            $out.children[$i] = lowered($node);
+        }
+        $drawn = true;
+    }
+    return $out;
+}
+
+# lowered is a node with every level-1 heading inside it made level 2.
+func lowered(node as doctree.Node) {
+    def out as doctree.Node init $node;
+    for (def i in 0..len($node.children)) {
+        if ($node.children[$i].kind == "heading" and $node.children[$i].level == 1) {
+            $out.children[$i].level = 2;
+        } elseif (len($node.children[$i].children) > 0) {
+            $out.children[$i] = lowered($node.children[$i]);
+        }
+    }
+    return $out;
+}
+
+func hasFonts(fonts as Fonts) {
+    return len($fonts.own) + len($fonts.sans) + len($fonts.bold) + len($fonts.mono) > 0;
+}
+
+# withFallbacks is the layout with the fonts that draw what it was missing, each
+# cut to the characters of its roles.
+func withFallbacks(
+    lay as doctree.PdfOptions,
+    fonts as Fonts,
+    missing as list of doctree.MissingGlyph) {
+    def out as doctree.PdfOptions init $lay;
+    def sans as list of string init charsOf($missing, ["body", "italic"]);
+    def bold as list of string init charsOf($missing, ["bold", "heading"]);
+    def mono as list of string init charsOf($missing, ["mono"]);
+    def own as list of pdf.LoadedFont init fallback(
+        "Own",
+        $fonts.own,
+        lists.concat($sans, lists.concat($bold, $mono)));
+    def text as list of pdf.LoadedFont init lists.concat(
+        $own,
+        fallback("Sans", $fonts.sans, $sans));
+    $out.bodyFallbacks = $text;
+    $out.italicFallbacks = $text;
+    def strong as list of pdf.LoadedFont init lists.concat(
+        $own,
+        fallback("Bold", $fonts.bold, $bold));
+    $out.boldFallbacks = $strong;
+    $out.headingFallbacks = $strong;
+    $out.monoFallbacks = lists.concat($own, fallback("Mono", $fonts.mono, $mono));
+    return $out;
+}
+
+# charsOf is the characters missing in some roles, each once.
+func charsOf(missing as list of doctree.MissingGlyph, roles as list of string) {
+    def seen as map of string to bool init {};
+    for (def m in $missing) {
+        if (lists.contains($roles, $m.role)) {
+            $seen[$m.char] = true;
+        }
+    }
+    return maps.keys($seen);
+}
+
+# fallback is a font cut to `chars` under a name, as a list: empty when there
+# is no font file or nothing for it to draw.
+func fallback(name as string, data as bytes, chars as list of string) {
+    if (len($data) == 0 or len($chars) == 0) {
+        return [];
+    }
+    return [pdf.loadFont(FACE + $name, fontcut.cut($data, $chars))];
+}
+
+# faceFor is the font for text outside the layout, no name when the standard
+# fonts do: the deck's own or the sans, whichever draws more of what they lack.
+# Such a text is drawn in one font, so it holds the texts' other characters too.
+func faceFor(texts as map of string to string, fonts as Fonts) {
+    def seen as map of string to bool init {};
+    for (def place in $texts) {
+        for (def ch in strings.chars($texts[$place])) {
+            $seen[$ch] = true;
+        }
+    }
+    def lacking as list of int init [];
+    for (def ch in maps.keys($seen)) {
+        if (not isWinAnsi($ch)) {
+            $lacking[] = convert.toCodepoint($ch);
+        }
+    }
+    def best as bytes init $fonts.own;
+    if (len($lacking) == 0) {
+        return pdf.LoadedFont{};
+    }
+    if (coverage($fonts.sans, $lacking) > coverage($fonts.own, $lacking)) {
+        $best = $fonts.sans;
+    }
+    if (coverage($best, $lacking) == 0) {
+        return pdf.LoadedFont{};
+    }
+    # The page numbers share the footer's font, and a cut text ends in "...".
+    for (def ch in strings.chars("0123456789/ .?")) {
+        $seen[$ch] = true;
+    }
+    return pdf.loadFont(FACE + "Label", fontcut.cut($best, maps.keys($seen)));
+}
+
+# coverage is how many of the code points a font file has.
+func coverage(data as bytes, cps as list of int) {
+    if (len($data) == 0) {
+        return 0;
+    }
+    def n as int init 0;
+    for (def gid in font.glyphIds(font.parse($data), $cps)) {
+        if ($gid != 0) {
+            $n = $n + 1;
+        }
+    }
+    return $n;
+}
+
+# isWinAnsi says whether the standard fonts draw a character; a line break is
+# not drawn at all.
+func isWinAnsi(ch as string) {
+    return convert.toCodepoint($ch) < 128 or pdf.toWinAnsi($ch, "") != "";
+}
+
+# undrawn is the characters of a text that neither the standard fonts nor the
+# face can draw.
+func undrawn(text as string, face as pdf.LoadedFont) {
+    def out as list of string init [];
+    for (def ch in strings.chars($text)) {
+        if (not isWinAnsi($ch) and
+            ($face.name == "" or font.glyphId($face.f, convert.toCodepoint($ch)) == 0)) {
+            $out[] = $ch;
+        }
+    }
+    return strings.join($out, "");
+}
+
+/**
+ * Text as it is drawn outside the layout, and the font to draw it in: the
+ * standard font when it has every character, else the face when there is one.
+ * What the font lacks becomes `?`.
+ * @field text {string} the text, ready to draw
+ * @field face {pdf.LoadedFont} the font, no name for the standard one
+ */
+export def struct Drawn {
+    text as string,
+    face as pdf.LoadedFont
+};
+
+/**
+ * Choose the font for a text outside the layout.
+ * @param text {string} the text as written
+ * @param face {pdf.LoadedFont} the embedded font, no name for none
+ * @return {Drawn} the text and its font
+ */
+export func drawn(text as string, face as pdf.LoadedFont) as Drawn {
+    def plain as string init pdf.toWinAnsi($text, "?");
+    if ($plain == $text or $face.name == "") {
+        return Drawn{text: $plain, face: pdf.LoadedFont{}};
+    }
+    def out as list of string init [];
+    for (def ch in strings.chars($text)) {
+        if ($ch != "\n" and font.glyphId($face.f, convert.toCodepoint($ch)) == 0) {
+            $out[] = "?";
+        } else {
+            $out[] = $ch;
+        }
+    }
+    return Drawn{text: strings.join($out, ""), face: $face};
+}
+
+/**
+ * A running footer whose left text the standard fonts may not cover.
+ * @param label {pdf.PageLabel} the footer
+ * @param text {string} its left text as written
+ * @param face {pdf.LoadedFont} the embedded font, no name for none
+ * @return {pdf.PageLabel} the footer, in the embedded font when it needs it
+ */
+export func labelled(
+    label as pdf.PageLabel,
+    text as string,
+    face as pdf.LoadedFont) as pdf.PageLabel {
+    def d as Drawn init drawn($text, $face);
+    def out as pdf.PageLabel init $label;
+    $out.left = $d.text;
+    if ($d.face.name != "") {
+        $out.font = $d.face.name;
+    }
+    return $out;
 }
 
 /** How many characters the PDF could not show are named one by one; the rest are counted. */
@@ -1629,7 +2002,7 @@ export func lostWarnings(
             $at = " on page(s) " + strings.join($nrs, ", ");
         }
         $out[] = "the PDF prints \"" + $ch + "\" (" + codepoint($ch) + ") as " + $stand + $at +
-            ", first in " + $where[$ch] + ": its fonts cover Western European text only";
+            ", first in " + $where[$ch] + ": none of its fonts has it";
     }
     return $out;
 }

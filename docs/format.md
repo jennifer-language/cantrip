@@ -82,6 +82,8 @@ is an error.
 | `overview` | whether the HTML opens in the slide overview, `open` or `closed` | `closed` |
 | `favicon` | the slideshow's icon: a `.png`, `.svg`, `.ico`, `.gif` or `.jpg` beside the deck, carried inside the page, or an `https://` URL linked as written; a file that is missing or outside the deck's directory stops the build | none |
 | `highlight` | whether [code blocks are highlighted](#code-is-highlighted-when-the-deck-is-built), `true` or `false`; anything else fails the build | `true` |
+| `pdf-font` | a TrueType font (`.ttf`) beside the deck for the [characters the PDF's own fonts lack](#characters-outside-western-european) | none |
+| `reveal` | whether [list items appear one at a time](#list-items-one-at-a-time), `true` or `false`; anything else fails the build | `false` |
 
 Values may be quoted or bare: `title: "A Deck"` and `title: A Deck` agree. A
 value keeps its internal colons, so `ratio: 16:9` reads correctly. Keys are
@@ -212,10 +214,8 @@ the same slide. A setext heading works with an `===` underline only, since a
 `---` underline is a slide separator. Not supported: bare unbracketed URLs in
 prose. For anything beyond the subset, pre-render it.
 
-The PDF is drawn in the standard PDF fonts, which cover Western European
-text (Windows-1252). Any other character, such as Greek, Cyrillic, CJK, or an
-emoji, prints as `?` on the page, in the running footer too; the PDF's
-metadata and bookmarks keep it as written. The HTML shows every character.
+The HTML shows every character. The PDF does too when one of its fonts has it: see
+[Characters outside Western European](#characters-outside-western-european).
 
 ### Code is highlighted when the deck is built
 
@@ -360,6 +360,47 @@ deck over one is refused with exit code `1` and a message naming the limit. A
 they keep a runaway or hostile file from taking minutes and gigabytes to lay
 out, or from being carried whole inside the slideshow.
 
+## List items one at a time
+
+With `reveal: true` in the front matter, a slide opens without its list items, and
+each press of the next key shows one more. A comment changes that for one slide or
+one list:
+
+| Where the comment stands | What it covers |
+| --- | --- |
+| at the top of the slide, above its heading | every list on the slide |
+| directly above a list | that list |
+
+```markdown
+<!-- reveal: false -->
+
+## Everything here shows at once
+
+- one
+- two
+
+Some text.
+
+<!-- reveal -->
+
+- one at a time
+- one at a time
+```
+
+`<!-- reveal -->` is short for `<!-- reveal: true -->`. The closest setting wins:
+the list's, then the slide's, then the deck's. So without `reveal: true`, a comment
+turns it on where you want it.
+
+- Nested items appear with the item that holds them.
+- Items keep their place while hidden, so nothing moves on the slide.
+- Going back to a slide shows all its items; a jump to one starts with none.
+- The PDF, the handout and the browser's print show every item.
+
+The comment stands on a line of its own, with a blank line around it. One that
+would do nothing stops the build, naming the slide: any value but `true` or
+`false`, one below the top of a slide with no list right after it, and one inside a
+list.
+
 ## Page breaks
 
 One slide is one PDF page. A slide with more content than fits continues onto a
@@ -374,21 +415,37 @@ complete. The count comes from the PDF that was written, so a slide pushed over
 by a tall picture is caught too. Warnings and errors go to stderr, so they still
 show when you redirect the `wrote ...` lines.
 
-## Characters the PDF cannot show
+## Characters outside Western European
 
-The PDF uses the standard PDF fonts, which cover Western European text only
-(the Windows-1252 set). Anything else, such as an arrow, an emoji, Greek or
-Cyrillic, prints as `?` in the PDF and the handout, while the HTML shows it.
-`cantrip` warns once per character, naming its pages and where it first
-appears:
+The PDF is set in the standard PDF fonts, which cover Western European text (the
+Windows-1252 set). What they lack, such as an arrow, Greek or Cyrillic, is drawn
+in the DejaVu fonts that come with cantrip: in the text, headings, code, the
+footer, and a handout's title and notes. Only the characters used are put into
+the PDF, a few kilobytes each font, and a deck without any is unchanged.
 
-```text
-cantrip: warning: the PDF prints "→" (U+2192) as ? on page(s) 3, 7, first in "→": its fonts cover Western European text only
+DejaVu has no Chinese, Japanese or Korean, and few emoji. For those, name a font
+that has them; it is tried first for whatever the standard fonts lack:
+
+```yaml
+pdf-font: fonts/NotoSansSC-Regular.ttf
 ```
 
-The footer text, a handout's title and the notes printed beside its slides are
-checked too. After eight characters the rest are counted rather than named.
+The file must be TrueType (`.ttf`), at most 16 MiB, and beside the deck or below
+it. `--pdf-font FILE` on the command line wins over the deck's, and may be
+anywhere.
 
-A level-1 heading (`#`) below other content on a slide also starts a new PDF
-page, because the PDF layout opens a page for every top-level heading. Keep a
-slide to one `#` heading, at its top, and use `##` and below for the rest.
+A character no font has prints as `?`, while the HTML shows it. `cantrip` warns
+once per character, naming its pages and where it first appears:
+
+```text
+cantrip: warning: the PDF prints "中" (U+4E2D) as ? on page(s) 3, 7, first in "中": none of its fonts has it
+```
+
+After eight characters the rest are counted rather than named.
+
+## One `#` heading a slide
+
+A level-1 heading (`#`) below other content on its slide is laid out as a level-2
+heading in the PDF: smaller, and one level down in the bookmarks. The PDF layout
+would otherwise start a new page there. The HTML shows it as written. Use one `#`
+at the top of a slide, and `##` and below for the rest.

@@ -10,6 +10,7 @@
  */
 
 use testing;
+use fs;
 use maps;
 use convert;
 use regex;
@@ -866,11 +867,109 @@ func testMathMlPrintsItsTexSource() {
     testing.assertEqual($pages, 1);
 }
 
+# --- characters the standard fonts lack ----------------------------------
+
+func plain(text as string) {
+    return drawn($text, pdf.LoadedFont{});
+}
+
+func embedding() {
+    def opts as Options init defaults();
+    $opts.fonts = Fonts{
+        own: noFonts().own,
+        sans: fs.readBytes("src/fonts/DejaVuSans.ttf"),
+        bold: fs.readBytes("src/fonts/DejaVuSans-Bold.ttf"),
+        mono: fs.readBytes("src/fonts/DejaVuSansMono.ttf")
+    };
+    return $opts;
+}
+
+/**
+ * With fonts, what the standard ones lack is drawn: in text, headings, code
+ * and the footer. A character no font has is still reported, and a deck the
+ * standard fonts cover is the same file with fonts as without.
+ */
+func testEmbeddedFonts() {
+    def opts as Options init embedding();
+    def deck as slides.Deck init slides.parse(
+        "---\ntitle: \u041F \u2192\n---\n# A \u2192 B\n\ntext \u03A9 \u4E2D\n\n" +
+            "```python\nx = 1  # \u2192 \u4E2D done\nprint(x)\n```\n");
+    def got as Laid init laidOut($deck, $opts);
+    testing.assertEqual(len($got.lost), 1);
+    testing.assertContains($got.lost[0], "(U+4E2D) as ? on page(s) 1, first in");
+    def names as list of string init [];
+    for (def f in $got.doc.embedded) {
+        $names[] = $f.name;
+    }
+    testing.assertEqual(
+        lists.sort($names),
+        ["CantripBold", "CantripLabel", "CantripMono", "CantripSans"]);
+    testing.assertEqual($got.doc.footer.font, "CantripLabel");
+    testing.assertEqual($got.doc.footer.left, "\u041F \u2192");
+    # The code after the arrow is still coloured, and "?" stands for the last one.
+    def content as string init $got.doc.pages[0].content;
+    testing.assertContains($content, "( ? done) Tj");
+    testing.assertContains($content, "(print) Tj");
+    testing.assertTrue(len(render($deck, $opts)) < 80000);
+    testing.assertEqual(render(fixture(), $opts), render(fixture(), defaults()));
+}
+
+/** Handout text outside the layout uses the same fonts. */
+func testEmbeddedFontsInTheHandout() {
+    def opts as Options init embedding();
+    def deck as slides.Deck init slides.parse("# One\n");
+    def laid as Laid init laidOutWith(
+        $deck,
+        $opts,
+        {"the title": "\u041F note", "the notes": "a \u4E2D"});
+    testing.assertEqual($laid.face.name, FACE + "Label");
+    testing.assertEqual(len($laid.lost), 1);
+    testing.assertContains($laid.lost[0], "first in the notes");
+    def got as pdf.Document init handoutWith(
+        $laid.doc,
+        theme.stage("16:9"),
+        "\u041F",
+        pdf.pageLabel(),
+        ["\u041F note"],
+        $laid.face);
+    testing.assertEqual(len(strings.split($got.pages[0].content, "/CantripLabel")), 3);
+    testing.assertEqual(drawn("a\u4E2D\u041F", $laid.face).text, "a?\u041F");
+    testing.assertEqual(drawn("a", $laid.face).face.name, "");
+    testing.assertEqual(labelled(pdf.pageLabel(), "x", $laid.face).font, pdf.pageLabel().font);
+}
+
+/** A run of an embedded font, and what is none. */
+func testFaceRun() {
+    def run as list of string init ["BT", "/CantripMono 13 Tf", "1 2 Td", "<00010002> Tj", "ET"];
+    testing.assertEqual(faceRun($run, 0), 2);
+    testing.assertEqual(faceRun($run, 1), 0);
+    testing.assertEqual(faceRun(["BT", "/Courier 13 Tf", "1 2 Td", "(ab) Tj", "ET"], 0), 0);
+}
+
+/**
+ * A level-1 heading below the top of its slide no longer opens a page: it is
+ * laid out as level 2, wherever it stands. One at the top stays, also below a
+ * comment, which draws nothing.
+ */
+func testOneTitlePerSlide() {
+    def deck as slides.Deck init slides.parse(
+        "# A\n\n# B\n\n---\n\n<!-- c -->\n\n# C\n\n> # D\n\n- # E\n");
+    def got as pdf.Document init document($deck, defaults());
+    testing.assertEqual(len($got.pages), 2);
+    def levels as list of int init [];
+    for (def entry in $got.outline) {
+        $levels[] = $entry.level;
+    }
+    testing.assertEqual($levels, [1, 2, 1, 2, 2]);
+    def tree as doctree.Node init markdown.parse("text\n\n# X\n");
+    testing.assertEqual(oneTitle($tree).children[1].level, 2);
+}
+
 # --- notes beside handout slides --------------------------------------
 
 func testNotesAreWrappedIntoTheColumn() {
     def lines as list of string init noteLayout(
-        "Open with why this exists: a deck belongs in version control.",
+        plain("Open with why this exists: a deck belongs in version control."),
         90.0,
         200.0);
     testing.assertTrue(len($lines) > 1);
@@ -883,7 +982,7 @@ func testNotesAreWrappedIntoTheColumn() {
 }
 
 func testABlankLineStartsAParagraph() {
-    def lines as list of string init noteLayout("one\ntwo\n\nthree", 200.0, 200.0);
+    def lines as list of string init noteLayout(plain("one\ntwo\n\nthree"), 200.0, 200.0);
     testing.assertEqual($lines, ["one two", "", "three"]);
 }
 
@@ -893,16 +992,16 @@ func testNotesTooLongForTheSlideAreCut() {
         $long = $long + "word" + convert.toString($i) + " ";
     }
     def room as float init convert.toFloat(5 * HANDOUT_NOTE_LEADING);
-    def lines as list of string init noteLayout($long, 90.0, $room);
+    def lines as list of string init noteLayout(plain($long), 90.0, $room);
     testing.assertEqual(len($lines), 5);
     testing.assertTrue(strings.endsWith($lines[4], "..."));
 }
 
 func testNothingToPrintIsNoLines() {
-    testing.assertEqual(len(noteLayout("", 90.0, 200.0)), 0);
-    testing.assertEqual(len(noteLayout("  \n ", 90.0, 200.0)), 0);
-    testing.assertEqual(len(noteLayout("text", 90.0, 5.0)), 0);
-    def word as list of string init noteLayout("abcdefghijklmnopqrstuvwxyz", 30.0, 200.0);
+    testing.assertEqual(len(noteLayout(plain(""), 90.0, 200.0)), 0);
+    testing.assertEqual(len(noteLayout(plain("  \n "), 90.0, 200.0)), 0);
+    testing.assertEqual(len(noteLayout(plain("text"), 90.0, 5.0)), 0);
+    def word as list of string init noteLayout(plain("abcdefghijklmnopqrstuvwxyz"), 30.0, 200.0);
     testing.assertTrue(len($word) > 1);
     testing.assertEqual(strings.join($word, ""), "abcdefghijklmnopqrstuvwxyz");
 }
@@ -916,7 +1015,8 @@ func testHandoutWithPrintsTheNotes() {
         theme.stage("16:9"),
         "",
         pdf.pageLabel(),
-        ["Say hello first.", "", "Third slide notes."]);
+        ["Say hello first.", "", "Third slide notes."],
+        pdf.LoadedFont{});
     testing.assertEqual(len($got.pages), len($plain.pages));
     testing.assertContains($got.pages[0].content, "Say hello first.");
     testing.assertContains($got.pages[0].content, "Third slide notes.");
@@ -932,7 +1032,7 @@ func testHandoutWithPrintsTheNotes() {
 func testALongWordIsCutQuickly() {
     def word as string init strings.replicate("abcdefghij", 400);
     def started as int init time.unixMilliseconds(time.now());
-    def lines as list of string init wrapped($word, 120.0, 1000);
+    def lines as list of string init wrapped($word, 120.0, 1000, pdf.LoadedFont{});
     testing.assertTrue(time.unixMilliseconds(time.now()) - $started < 5000);
     testing.assertEqual(strings.join($lines, ""), $word);
     for (def k in 0..len($lines)) {
@@ -945,16 +1045,22 @@ func testALongWordIsCutQuickly() {
         }
     }
     # Only a line past the room is made, however long the notes.
-    testing.assertEqual(len(wrapped($word, 120.0, 3)), 4);
+    testing.assertEqual(len(wrapped($word, 120.0, 3, pdf.LoadedFont{})), 4);
     def started2 as int init time.unixMilliseconds(time.now());
-    def cut as list of string init noteLayout(strings.replicate("x", 200000), 120.0, 60.0);
+    def cut as list of string init noteLayout(plain(strings.replicate("x", 200000)), 120.0, 60.0);
     testing.assertTrue(time.unixMilliseconds(time.now()) - $started2 < 5000);
     testing.assertTrue(strings.endsWith($cut[len($cut) - 1], "..."));
 }
 
 /** The most characters that fit, with what follows them. */
 func testFitCount() {
-    def m as Measure init Measure{font: "Courier", size: 10, room: 30.0, trim: false};
+    def m as Measure init Measure{
+        font: "Courier",
+        size: 10,
+        room: 30.0,
+        trim: false,
+        face: pdf.LoadedFont{}
+    };
     # Courier is 6 points a character at 10 points.
     testing.assertEqual(fitCount(strings.chars("abcdefghij"), 0, "", $m), 5);
     testing.assertEqual(fitCount(strings.chars("abcdefghij"), 7, "", $m), 3);
@@ -968,11 +1074,11 @@ func testFitCount() {
 func testALongTitleIsShortenedQuickly() {
     def title as string init strings.replicate("A long title ", 5000);
     def started as int init time.unixMilliseconds(time.now());
-    def got as string init fitTitle($title);
+    def got as string init fitTitle(plain($title)).text;
     testing.assertTrue(time.unixMilliseconds(time.now()) - $started < 5000);
     testing.assertTrue(strings.endsWith($got, "..."));
     def room as int init HANDOUT_WIDTH - 2 * HANDOUT_MARGIN;
     testing.assertTrue(pdf.measureText("Helvetica-Bold", HANDOUT_TITLE_SIZE, $got) <= $room);
     testing.assertFalse(strings.contains($got, " ..."));
-    testing.assertEqual(fitTitle("Short"), "Short");
+    testing.assertEqual(fitTitle(plain("Short")).text, "Short");
 }

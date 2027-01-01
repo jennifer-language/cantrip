@@ -114,6 +114,7 @@ served with a warning: anyone who can reach it sees the deck and those files.
 | `--transition NAME` | override the deck's HTML slide transition | the deck's, else `fade` |
 | `-f`, `--footer TEXT` | text at the foot of every slide | none |
 | `--bookmarks N` | PDF outline depth, 0 for none | `2` |
+| `--pdf-font FILE` | PDF: a TrueType font (`.ttf`) for [characters the standard fonts lack](format.md#characters-outside-western-european) | the deck's `pdf-font:`, else DejaVu |
 | `-n`, `--notes` | put speaker notes **into** the PDF | off |
 | `--notes-beside` | handout: print each slide's speaker notes in the column beside it | off |
 | `--no-notes` | leave speaker notes **out of** the HTML | off |
@@ -225,8 +226,8 @@ Open the file. No server is needed, and nothing is fetched.
 
 | Key | Does |
 | --- | ---- |
-| <kbd>&rarr;</kbd> <kbd>space</kbd> <kbd>PageDown</kbd> <kbd>n</kbd> | next slide |
-| <kbd>&larr;</kbd> <kbd>PageUp</kbd> <kbd>p</kbd> | previous slide |
+| <kbd>&rarr;</kbd> <kbd>space</kbd> <kbd>PageDown</kbd> <kbd>n</kbd> | next slide, or the next item of a [list shown one at a time](format.md#list-items-one-at-a-time) |
+| <kbd>&larr;</kbd> <kbd>PageUp</kbd> <kbd>p</kbd> | previous slide, or one item back |
 | <kbd>Home</kbd> <kbd>End</kbd> | first / last slide |
 | digits then <kbd>Enter</kbd> | jump to a slide |
 | <kbd>o</kbd> | slide overview; click, <kbd>Enter</kbd>, or <kbd>space</kbd> to jump |
@@ -241,7 +242,7 @@ Open the file. No server is needed, and nothing is fetched.
 | <kbd>Esc</kbd> | close an overlay; with none open, end the presentation: leave fullscreen and go back to the page that opened the slideshow (nothing when it was opened directly). In fullscreen it works the same: Chrome and Edge let the slideshow claim the key (hold it to only leave fullscreen), Firefox and Safari leave fullscreen first and the slideshow then goes back |
 
 The notes panel shows a talk clock in its top-right corner: the time since
-the first slide change, or since you last restarted it.
+your first move, or since you last restarted it.
 
 What you change while viewing (the notes shown or hidden, where they sit, the
 mode, the clock) is kept for the browser tab, so a reload, such as the one
@@ -294,10 +295,12 @@ the mode and the clock. All keys work in both, apart from these:
 | In the presenter window | Does |
 | --- | ---- |
 | <kbd>+</kbd> <kbd>-</kbd> | larger / smaller notes |
-| click on the next slide | go on |
+| click on the next slide | go to it, past any list items still to come |
 | <kbd>s</kbd>, <kbd>w</kbd> | nothing: the notes are always shown |
 | <kbd>Esc</kbd> | closes an overlay, but does not end the presentation |
 
+- List items still to come are faint in your window and hidden in the audience's; the
+  bar counts them, as in `4 / 20 (2/5)`.
 - The black screen darkens the audience's window only; the bar in yours says so.
 - Reload either window, or let `cantrip serve` do it: they find each other again.
   When the slides are closed, the bar says so and the window works on alone.

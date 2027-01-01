@@ -46,6 +46,7 @@ Two artifacts out.
 
 - one file, nothing fetched at view time
 - keyboard and touch navigation, overview, presenter notes
+- list items one at a time, for a deck, a slide or a single list
 - a presenter window for a second screen: notes, next slide and clock, in step with
   the slides on the projector
 - opens over `file://` as readily as from a web root
@@ -192,3 +193,6 @@ launcher is a thin adapter; all the logic, and all the tests, live in `src/`.
 ## License
 
 LGPL-3.0-only. Copyright (C) 2026 mplx &lt;mplx@jennifer-lang.dev&gt;.
+
+The DejaVu fonts in `src/fonts/` are under their own licence, in
+`src/fonts/LICENSE`.
