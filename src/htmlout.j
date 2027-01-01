@@ -864,7 +864,7 @@ export func helpPanelIn(words as locale.Words) as string {
         helpRow('<kbd>&rarr;</kbd> <kbd>space</kbd> <kbd>n</kbd>', $words.nextSlide),
         helpRow('<kbd>&larr;</kbd> <kbd>p</kbd>', $words.previousSlide),
         helpRow('<kbd>home</kbd> <kbd>end</kbd>', $words.firstLast),
-        helpRow('<kbd>1</kbd>..<kbd>9</kbd> <kbd>enter</kbd>', $words.jump),
+        helpRow('<kbd>0</kbd>..<kbd>9</kbd> <kbd>enter</kbd>', $words.jump),
         helpRow('<kbd>o</kbd>', $words.overviewKey),
         helpRow('<kbd>s</kbd>', $words.notesKey),
         helpRow('<kbd>shift</kbd>+<kbd>s</kbd>', $words.notesMoveKey),
