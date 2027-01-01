@@ -30,7 +30,7 @@ jvc app install https://github.com/jennifer-language/cantrip
 ```
 
 ```text
-installed cantrip 0.15.0
+installed cantrip 0.16.0
   from:    https://github.com/jennifer-language/cantrip
   app:     ~/.local/share/jvc/apps/cantrip
   command: ~/.local/bin/cantrip

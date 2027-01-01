@@ -1,6 +1,6 @@
 [package]
 name = "cantrip"
-version = "0.15.0"
+version = "0.16.0"
 description = "Markdown slide decks: an HTML slideshow and a PDF from one file"
 license = "LGPL-3.0-only"
 authors = ["mplx@jennifer-lang.dev"]
@@ -21,7 +21,7 @@ jennifer = ">=0.31.1"
 # install` vendors them into vendor/. The plugins deck declares `exec` for its
 # `lastmod`, a module Cantrip loads only when a deck names it.
 [decks]
-"@jennifer/plugins" = "^0.1.0"
+"@jennifer/plugins" = "^0.2.0"
 "@jennifer/themes" = "^0.2.4"
 
 [sources]
