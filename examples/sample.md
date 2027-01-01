@@ -108,8 +108,10 @@ Fenced blocks keep their language, so the HTML carries a
 
 ## Themes that match your manual
 
-Cantrip ships the ten themes of the Grimoire book builder under their own
-names, each light and dark, so a talk can wear the look of its docs:
+The themes come from the shared
+[`@jennifer/themes`](https://jennifer-language.github.io/shared-themes/) deck.
+The Grimoire book builder uses the same one, so a talk can wear the look of its
+docs:
 
 | In `grimoire.toml` | In the deck |
 | :----------------- | :---------- |
@@ -117,25 +119,26 @@ names, each light and dark, so a talk can wear the look of its docs:
 | `theme = "nordic"` | `theme: nordic` |
 | `theme = "terminal"` | `theme: terminal` |
 
-Every theme is light and dark: `mode: dark` opens the deck dark, and
-<kbd>m</kbd> switches. `cantrip themes` lists all 13. The manual this deck
-comes with wears `obsidian`, so a talk beside it would wear `obsidian` too.
+All 28 are light and dark: `mode: dark` opens the deck dark, <kbd>m</kbd>
+switches. See them at
+[jennifer-language.github.io/shared-themes](https://jennifer-language.github.io/shared-themes/).
 
 <!-- notes:
 Try `cantrip build examples/sample.md --theme nordic` to show the same deck
-in another theme. The PDF stays light whichever palette the screen uses.
+in another theme; `cantrip themes` lists them. The PDF stays light whichever palette the screen uses.
 -->
 
 ---
 
 ## Transitions
 
-The slideshow animates between slides. This deck asks for `slide`:
+The slideshow animates between slides. `transition:` picks how:
 
 - `fade` cross-fades, and is the default
-- `slide` pushes sideways, from the right going forward
-- `zoom` scales the old slide out and the new one in
-- `none` switches at once
+- `slide` and `rise` push the slides sideways or upwards
+- `cover`, `wipe` and `iris` bring the new slide in over the old one
+- `zoom`, `flip` and `blur` scale, turn or blur them
+- `random` takes another one each time, `none` switches at once
 
 > [!TIP]
 > A viewer whose system asks for reduced motion gets no animation at all.
